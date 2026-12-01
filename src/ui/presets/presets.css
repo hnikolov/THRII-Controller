@@ -22,87 +22,106 @@
   cursor: default;
 }
 
-/* The actions on what plays now, and the rare ones at the bottom: outlined, uppercase. */
-.pr-actions,
-.pr-memories {
+/* The top row: the PRESETS │ BANKS tabs on the left, the list's actions on the right. */
+.pr-top {
   display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 7px 8px;
-}
-
-.pr-actions {
+  align-items: stretch;
+  padding: 0 4px;
   border-bottom: 1px solid var(--line, #3d3525);
 }
 
-/* The presets and the sets action rows share fixed columns, so a mode switch moves no button. */
-.pr-actions:not(.pr-pick) {
-  display: grid;
-  grid-template-columns: 1fr 1fr 0.85fr 1.55fr;
+.pr-tabs,
+.pr-gap {
+  flex: 1;
 }
 
-.pr-actions:not(.pr-pick) .pr-action {
-  min-width: 0;
+.pr-tabs,
+.pr-tools {
+  display: flex;
 }
 
-.pr-memories {
-  margin-top: auto;
-  border-top: 1px solid var(--line, #3d3525);
-}
-
-.pr-action {
-  flex: 1 1 auto;
-  min-height: 30px;
-  padding: 0 6px;
-  border: 1px solid var(--ink, #141414);
+/* A tab: ink with a gold underline when shown, muted otherwise. */
+.pr-tab {
+  min-height: 38px;
+  padding: 0 8px;
+  border: 0;
+  border-bottom: 3px solid transparent;
   background: transparent;
-  color: var(--ink, #141414);
-  font-size: 11px;
+  color: var(--muted, #5f553f);
+  font-size: 12px;
   font-weight: 700;
-  letter-spacing: 0.04em;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.pr-tab[aria-selected="true"] {
+  border-bottom-color: var(--gold, #9a6f08);
+  color: var(--ink, #141414);
+}
+
+/* An action: gold uppercase text without a frame; the whole cell is the tap area. */
+.pr-text {
+  min-height: 38px;
+  padding: 0 8px;
+  border: 0;
+  background: transparent;
+  color: var(--gold, #9a6f08);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
   text-transform: uppercase;
   white-space: nowrap;
 }
 
-.pr-memories .pr-action {
-  flex: 0 0 auto;
-  min-width: 84px;
+/* The amp's actions right above the memory strip, on a darker band; the banner of a waiting save takes its place. */
+.pr-bar,
+.pr-banner {
+  display: flex;
+  align-items: center;
+  min-height: var(--page-band-height, 45px);
+  border-top: 1px solid var(--line, #3d3525);
 }
 
-.pr-action[aria-expanded="true"] {
-  background: var(--ink, #141414);
-  color: var(--paper, #ede6d2);
+.pr-bar {
+  padding: 0 4px;
+  background: rgba(61, 53, 37, 0.1);
 }
 
-.pr-label {
+/* A banner in place of the bar: what a tap does now (a memory below for a save, a preset of the list for a bank's
+   memory), in the memory strip's gold, on two lines: the action, then what it is about. */
+.pr-banner {
+  gap: 8px;
+  padding: 6px 8px 6px 12px;
+  background: var(--gold, #9a6f08);
+  color: #fff6da;
+}
+
+.pr-banner-line {
+  display: block;
+}
+
+.pr-banner-text {
   flex: 1;
-  color: var(--muted, #5f553f);
-  font-size: 10px;
+  min-width: 0;
+  font-size: 12px;
   font-weight: 700;
+  line-height: 1.3;
   letter-spacing: 0.04em;
   text-transform: uppercase;
 }
 
-/* The five memories under SAVE TO AMP, in the gold of the memory strip, which recalls them. */
-.pr-slots {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 6px 8px;
-  border-bottom: 1px solid var(--line, #3d3525);
-  background: rgba(61, 53, 37, 0.12);
-}
-
-.pr-slot {
-  width: 40px;
-  min-height: 30px;
-  border: 0;
-  background: var(--gold, #9a6f08);
+.pr-banner-button {
+  flex: 0 0 auto;
+  min-height: 32px;
+  padding: 0 12px;
+  border: 1px solid #fff6da;
+  background: transparent;
   color: #fff6da;
   font-size: 12px;
   font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
 }
-
 
 .pr-search {
   display: flex;
@@ -210,49 +229,6 @@
   font-size: 15px;
   font-weight: 700;
   line-height: 1;
-}
-
-/* PRESETS │ BANKS beside Backup and Restore: two joined outlined buttons, the shown mode filled. */
-.pr-mode {
-  flex: 1;
-  display: flex;
-}
-
-.pr-mode-button {
-  flex: 0 1 auto;
-  min-height: 30px;
-  padding: 0 10px;
-  border: 1px solid var(--ink, #141414);
-  background: transparent;
-  color: var(--ink, #141414);
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-}
-
-.pr-mode-button + .pr-mode-button {
-  margin-left: -1px;
-}
-
-.pr-mode-button[aria-pressed="true"] {
-  background: var(--ink, #141414);
-  color: var(--paper, #ede6d2);
-}
-
-/* The memory being picked: the bar in the memory strip's gold over the presets list. */
-.pr-pick {
-  border-bottom: 1px solid var(--line, #3d3525);
-  background: rgba(154, 111, 8, 0.22);
-}
-
-.pr-pick .pr-label {
-  color: var(--ink, #141414);
-}
-
-.pr-pick .pr-action {
-  flex: 0 0 auto;
-  min-width: 84px;
 }
 
 /* A pick row: name and amp model only. */
@@ -364,18 +340,13 @@
    (Import, Export) until the next tap elsewhere. Keyboard focus gets a ring, not the fill: focus also comes back to the
    button when a file or confirm dialog closes. */
 @media (hover: hover) {
-  /* The other mode only tints: a black fill would look like the mode shown. */
-  .pr-mode-button:hover:not([aria-pressed="true"]) {
-    background: rgba(154, 111, 8, 0.18);
+  .pr-text:hover:not(:disabled),
+  .pr-tab:hover:not([aria-selected="true"]) {
+    background: rgba(154, 111, 8, 0.14);
   }
 
-  .pr-action:hover:not(:disabled) {
-    background: var(--ink, #141414);
-    color: var(--paper, #ede6d2);
-  }
-
-  .pr-slot:hover {
-    background: var(--gold-light, #b88c18);
+  .pr-banner-button:hover {
+    background: rgba(255, 246, 218, 0.16);
   }
 
   .pr-name:hover:not(:disabled),
@@ -397,28 +368,31 @@
   outline-offset: -2px;
 }
 
+.pr-banner button:focus-visible {
+  outline-color: #fff6da;
+}
+
 /* On a phone: larger text and touch-size controls. The list rows grow most: they are what is read and tapped. */
 @media (max-width: 500px) {
   .pr-screen {
     font-size: 15px;
   }
 
-  .pr-action {
-    min-height: 36px;
-    padding: 0 4px;
+  .pr-tab,
+  .pr-text {
+    min-height: 44px;
+    padding: 0 6px;
     font-size: 13px;
-    letter-spacing: 0.02em;
+    letter-spacing: 0.03em;
   }
 
-  .pr-memories .pr-action {
-    min-width: 96px;
+  .pr-banner-text {
+    font-size: 13px;
   }
 
-  .pr-mode-button {
-    min-height: 36px;
-    padding: 0 8px;
+  .pr-banner-button {
+    min-height: 38px;
     font-size: 13px;
-    letter-spacing: 0.02em;
   }
 
   .pr-set {
@@ -443,15 +417,8 @@
     font-size: 15px;
   }
 
-  .pr-label,
   .pr-chip {
     font-size: 12px;
-  }
-
-  .pr-slot {
-    width: 46px;
-    min-height: 36px;
-    font-size: 15px;
   }
 
   .pr-search input {

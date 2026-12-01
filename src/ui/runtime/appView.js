@@ -4,7 +4,14 @@ import { ModuleView } from './moduleView.js';
 import { createTapTimer, tapValue } from './tapTempo.js';
 import { defaultsForType, knobToValue, nextFamilyModel } from './viewModel.js';
 
-const STATUS_SHOWN_MS = 2000;
+// A status message stays 2 s, longer when long enough to need reading (70 ms per character beyond 30), at most 8 s.
+export function statusShownMs(text) {
+  return Math.min(8000, 2000 + Math.max(0, text.length - 30) * 70);
+}
+
+// The messages of a failure: every one the app makes says 'failed' or 'did not' (Import failed: …, memory 4 did not
+// verify …). They get a red edge.
+export const isFailureStatus = text => /\bfailed\b|\bdid not\b/i.test(text);
 
 // Whole runtime tree. Built once; update() applies a view model. User actions become intents here.
 export class AppView {
@@ -66,6 +73,8 @@ export class AppView {
     this.status.className = 'status-toast';
     this.status.setAttribute('role', 'status');
     this.status.hidden = true;
+    // A tap on the message hides it at once.
+    this.status.addEventListener('click', () => this.setStatus(''));
     layout.pages.forEach(({ key }) => {
       const host = document.createElement('div');
       host.className = 'ui-page is-hidden';
@@ -82,15 +91,18 @@ export class AppView {
     this.body.classList.toggle('is-hidden', this.shownPage !== null);
     this.pages.forEach((host, pageKey) => host.classList.toggle('is-hidden', pageKey !== this.shownPage));
     this.memory.setPage(this.shownPage);
+    this.intents.showPage(key);
     if (this.shownPage) this.intents.openPage(key, this.pages.get(key));
   }
 
-  // Shell-driven feedback (operation progress, results, errors): a short text over the bottom of the body, gone after a while.
+  // Shell-driven feedback (operation progress, results, errors): an ink band on the memory strip, over the bottom band
+  // of the screen, gone after a while (longer for a long text) or at a tap on it.
   setStatus(text) {
     clearTimeout(this.statusTimer);
     this.status.textContent = text;
     this.status.hidden = !text;
-    if (text) this.statusTimer = setTimeout(() => { this.status.hidden = true; }, STATUS_SHOWN_MS);
+    this.status.classList.toggle('is-failure', !!text && isFailureStatus(text));
+    if (text) this.statusTimer = setTimeout(() => { this.status.hidden = true; }, statusShownMs(text));
   }
 
   // Shell-driven: while a long operation runs (import, save, restore) the controls do not take input.

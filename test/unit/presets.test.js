@@ -161,6 +161,20 @@ it('presets screen with an amp: a memory recall ends the loaded mark; Save, Back
     const action = name => [...app.container.querySelectorAll('.pr-screen button')].find(button => (button.getAttribute('aria-label') || button.textContent) === name);
     assertDeepEqual(['Save to amp memory', 'Backup', 'Restore'].map(name => action(name).disabled), [false, false, false], 'the amp actions are on');
 
+    // Save to amp arms the memory strip; another screen, or Cancel, ends that and a press recalls again.
+    const strip = () => app.container.querySelector('.footer-strip');
+    const banner = () => app.container.querySelector('.pr-bar').hidden && [...app.container.querySelectorAll('.pr-banner-line')].map(line => line.textContent).join(' | ');
+    action('Save to amp memory').click();
+    assertDeepEqual([strip().classList.contains('is-target'), banner(), strip().querySelector('button').getAttribute('aria-label')],
+      [true, 'Tap a memory below to store | “EarlyVH”', 'Save to memory 1'], 'armed');
+    app.page('Amp settings');
+    assertDeepEqual([strip().classList.contains('is-target'), strip().querySelector('button').getAttribute('aria-label')],
+      [false, 'Recall memory slot 1'], 'another screen ends it');
+    app.presets('Save to amp memory');
+    app.presets('Cancel save');
+    assertDeepEqual([strip().classList.contains('is-target'), banner()], [false, false], 'Cancel ends it');
+    assertEqual(app.labels.filter(label => label.startsWith('TX save')).length, 0, 'nothing saved');
+
     app.container.querySelectorAll('.footer-memory-button')[1].click();
     await until(() => !rows(app)[0].startsWith('> '), 'the recall ends the loaded mark');
     assertTrue(!rows(app)[0].endsWith('↻'), 'and offers no ↻');

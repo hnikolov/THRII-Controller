@@ -160,9 +160,9 @@ export function createPresetFlow(deps) {
 
   // Copies what the amp plays now (its own Actual dump, with the name from the label) into a memory and makes that
   // memory the active one. The memory's previous content is read first and offered back if the write does not verify.
+  // No question first: the memory was chosen on the armed memory strip, which is the confirmation.
   async function save(slot) {
     if (!deps.isConnected()) throw new Error('connect the amp first');
-    if (!deps.confirm(`Overwrite memory ${slot} on the amp?`)) return;
     await deps.exclusive(`Saving to memory ${slot}`, async () => {
       const name = (store.getState().presetName || '').trim();
       const actual = await sync.read(ACTUAL);
@@ -224,19 +224,14 @@ export function createPresetFlow(deps) {
     }
   }
 
-  // A memory set to the amp: texts holds five preset texts or null, null leaving that memory as it is. Like Restore: the
+  // A bank (memory set) to the amp: texts holds five preset texts or null, null leaving that memory as it is. No question
+  // first: the Presets page has shown what is written and kept, and its SAVE is the confirmation. Like Restore: the
   // five memories go to a file first, then each preset is uploaded and verified; the last one written plays afterwards.
   async function saveSet(name, texts) {
     if (!deps.isConnected()) throw new Error('connect the amp first');
     const plans = texts.map(text => text && presetToPlan(parseThrl6Preset(JSON.parse(text)), deps.lookups));
     const slots = plans.flatMap((plan, index) => (plan ? [index + 1] : []));
-    const empty = plans.flatMap((plan, index) => (plan ? [] : [index + 1]));
-    if (!slots.length) throw new Error('the set has no presets');
-    let kept = '';
-    if (empty.length === 1) kept = ` Memory ${empty[0]} (empty) is left as it is.`;
-    else if (empty.length) kept = ` Memories ${empty.join(', ')} (empty) are left as they are.`;
-    const what = slots.length === 1 ? `memory ${slots[0]}` : `memories ${slots.join(', ')}`;
-    if (!deps.confirm(`Overwrite ${what} on the amp with ${name}?${kept}`)) return;
+    if (!slots.length) throw new Error('the bank has no presets');
     await deps.exclusive(`Saving ${name}`, async () => {
       files.download(`THR backup ${today()} before ${name}.json`, JSON.stringify(await readBackup(), null, 1) + '\n');
       const template = await sync.read(ACTUAL);

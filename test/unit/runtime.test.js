@@ -4,6 +4,7 @@ import { selectRuntimeModel, knobToValue } from '../../src/ui/runtime/viewModel.
 import { createRuntimeIntents } from '../../src/ui/runtime/intents.js';
 import { mountRuntime } from '../../src/ui/runtime/mount.js';
 import { RUNTIME_LAYOUT } from '../../src/ui/runtime/layout.js';
+import { statusShownMs, isFailureStatus } from '../../src/ui/runtime/appView.js';
 import { normalizedParamName } from '../../src/protocol/symbolTable.js';
 import { flags } from '../../src/core/flags.js';
 
@@ -303,4 +304,27 @@ it('mount: the app version shows beside the plug without an amp, and the update 
 it('layout: amp cabinets are in device index order (SpkSimType)', () => {
   assertEqual(RUNTIME_LAYOUT.cabinets[2], 'Brown 4x12', 'index 2');
   assertEqual(RUNTIME_LAYOUT.cabinets.length, 17, 'cabinet count');
+});
+
+it('status: a message stays longer when long (at most 8 s), a failure is marked, and a tap hides it', async () => {
+  assertDeepEqual(['Saved to memory 2', 'x'.repeat(80), 'x'.repeat(500)].map(statusShownMs), [2000, 5500, 8000], 'durations');
+  assertDeepEqual(['Import failed: no file', 'memory 4 did not verify', 'Imported EarlyVH'].map(isFailureStatus),
+    [true, true, false], 'failures');
+
+  const store = createStore(await loadMock());
+  const container = document.createElement('div');
+  document.body.append(container);
+  const runtime = mountRuntime(container, { store, intents: createRuntimeIntents({ store, flags, sendParam: () => {} }) });
+  try {
+    const toast = container.querySelector('.status-toast');
+    runtime.setStatus('Restore failed: this is not a THR backup file');
+    assertDeepEqual([toast.hidden, toast.classList.contains('is-failure')], [false, true], 'a failure');
+    runtime.setStatus('Restored all five memories');
+    assertDeepEqual([toast.hidden, toast.classList.contains('is-failure')], [false, false], 'then a success');
+    toast.click();
+    assertEqual(toast.hidden, true, 'a tap hides it');
+  } finally {
+    runtime.destroy();
+    container.remove();
+  }
 });

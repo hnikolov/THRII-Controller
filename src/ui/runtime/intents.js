@@ -21,6 +21,7 @@ export function createRuntimeIntents({
   onSelectUnit = () => {},
   onConnect = () => {},
   onOpenPage = () => {},
+  onShowPage = () => {},
   onDisconnect = () => {}
 }) {
   return {
@@ -93,6 +94,11 @@ export function createRuntimeIntents({
     // A page of the layout is shown; host is its element. The shell fills it.
     openPage(key, host) {
       onOpenPage(key, host);
+    },
+
+    // Any tab was pressed and its screen is shown (key null: the knob area).
+    showPage(key) {
+      onShowPage(key);
     },
 
     // The name typed in the label. It is part of the settings, so they count as modified.

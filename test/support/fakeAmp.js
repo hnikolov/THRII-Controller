@@ -70,8 +70,8 @@ function dumpFramesFor(patch) {
 
 // A booted app with stubbed file dialogs and confirm, for driving the runtime through its DOM.
 // presetSources goes to boot as it is (the plug-in hook of the pages). presets() presses a button of the Presets page
-// by its spoken name, or its label when it has none, showing the page first; 'Save to THR memory N' opens the memory
-// row on the way. page() presses a tab of the top strip by its label or spoken name ('Amp settings' for the knobs).
+// by its spoken name, or its label when it has none, showing the page first; 'Save to THR memory N' presses Save to
+// amp and then memory N on the armed memory strip. page() presses a tab of the top strip by its label or spoken name ('Amp settings' for the knobs).
 // files.next is the file (or a list of files, for Import) the next pick returns; files.saved collects the downloads.
 // With connect: the fake amp answers the activation and every dump request (Actual and memories) with the captured
 // Actual dump, and the app is connected and filled before this resolves. With takesUploads the fake amp behaves like
@@ -113,7 +113,11 @@ export async function bootApp({ connect = false, takesUploads = false, presetSou
       if (pageButton.getAttribute('aria-pressed') !== 'true') pageButton.click();
       const press = name => [...container.querySelectorAll('.pr-screen button')]
         .find(button => (button.getAttribute('aria-label') || button.textContent) === name).click();
-      if (label.startsWith('Save to THR memory')) press('Save to amp memory');
+      if (label.startsWith('Save to THR memory')) {
+        press('Save to amp memory');
+        container.querySelector(`.footer-memory-button[aria-label="Save to memory ${label.split(' ').pop()}"]`).click();
+        return;
+      }
       press(label);
     },
     page(label) {

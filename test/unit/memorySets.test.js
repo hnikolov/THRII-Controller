@@ -38,7 +38,7 @@ const pick = (app, slot, name) => {
   [...app.container.querySelectorAll('.pr-entry .pr-name')].find(button => button.textContent === name).click();
 };
 
-it('memory sets: with the flag off, the bottom row is as before', async () => {
+it('memory sets: with the flag off, the Presets page has no tabs', async () => {
   const before = flags.memorySets;
   flags.memorySets = false;
   let app;
@@ -49,8 +49,9 @@ it('memory sets: with the flag off, the bottom row is as before', async () => {
   }
   try {
     app.page('☰');
-    assertEqual(app.container.querySelector('.pr-mode'), null, 'no mode switch');
-    assertEqual(app.container.querySelector('.pr-memories .pr-label').textContent, 'Amp memories', 'the label');
+    assertEqual(app.container.querySelector('.pr-tab'), null, 'no tabs');
+    assertDeepEqual([...app.container.querySelectorAll('.pr-bar button')].map(button => button.textContent),
+      ['Save to amp', 'Backup', 'Restore'], 'the amp actions');
   } finally {
     app.cleanup();
   }
@@ -61,9 +62,9 @@ it('memory sets: a new set is named, its memories picked from the presets list a
   let reloaded = null;
   try {
     app.presets('Banks');
-    assertEqual(find(app, 'Banks').getAttribute('aria-pressed'), 'true', 'Banks shown');
-    assertDeepEqual([app.container.querySelectorAll('.pr-actions')[0].hidden, find(app, 'New bank').closest('.pr-actions').hidden],
-      [true, false], 'the sets action row in place of the presets one');
+    assertEqual(find(app, 'Banks').getAttribute('aria-selected'), 'true', 'Banks shown');
+    assertDeepEqual([find(app, 'Add').closest('.pr-tools').hidden, find(app, 'New bank').closest('.pr-tools').hidden],
+      [true, false], 'the banks actions in place of the presets ones');
     assertEqual(find(app, 'Save bank to amp').disabled, true, 'To amp is off without a set and an amp');
 
     app.presets('New bank');
@@ -73,7 +74,7 @@ it('memory sets: a new set is named, its memories picked from the presets list a
 
     const playing = app.nameBox().value;
     find(app, 'Memory 3: empty').click();
-    assertEqual(app.container.querySelector('.pr-pick .pr-label').textContent, 'Memory 3 · Gig', 'the pick bar');
+    assertDeepEqual([...app.container.querySelectorAll('.pr-banner:not([hidden]) .pr-banner-line')].map(line => line.textContent), ['Tap a preset for memory 3', 'of “Gig”'], 'the pick banner');
     assertDeepEqual([...app.container.querySelectorAll('.pr-entry')].map(row => row.querySelectorAll('button').length), [2, 2], 'pick rows: name and amp only');
     [...app.container.querySelectorAll('.pr-entry .pr-name')].find(button => button.textContent === 'EarlyVH').click();
     pick(app, 1, 'Walsh Hotel Solo');
@@ -93,7 +94,7 @@ it('memory sets: a new set is named, its memories picked from the presets list a
 
     // ⇄ picks another preset for a filled memory.
     find(app, 'Choose preset for memory 3').click();
-    assertEqual(app.container.querySelector('.pr-pick .pr-label').textContent, 'Memory 3 · Gig', 'picking');
+    assertDeepEqual([...app.container.querySelectorAll('.pr-banner:not([hidden]) .pr-banner-line')].map(line => line.textContent), ['Tap a preset for memory 3', 'of “Gig”'], 'picking');
     app.presets('Cancel pick');
 
     find(app, 'Clear memory 1').click();
@@ -172,10 +173,17 @@ it('memory sets: To amp backs up the five memories, uploads each preset of the s
     pick(app, 3, 'Walsh Hotel Solo');
     app.labels.length = 0;
 
+    // The banner and the strip show what is written and kept; SAVE is the confirmation.
     app.presets('Save bank to amp');
+    assertDeepEqual([...app.container.querySelectorAll('.pr-banner:not([hidden]) .pr-banner-line')].map(line => line.textContent), ['Store “Gig”', 'in memories 1, 3 (2, 4, 5 kept)'], 'the banner');
+    assertDeepEqual([...app.container.querySelectorAll('.footer-memory-button')].map(button => (button.classList.contains('is-written') ? 'w' : 'k') + (button.disabled ? '-' : '+')),
+      ['w-', 'k-', 'w-', 'k-', 'k-'], 'written and kept, no presses meanwhile');
+    assertEqual(app.labels.length, 0, 'nothing sent yet');
+    const confirmsBefore = app.confirms.length;
+    app.presets('Save the bank now');
     await statusHas(app, 'Gig is on the amp');
-    assertEqual(app.confirms[app.confirms.length - 1],
-      'Overwrite memories 1, 3 on the amp with Gig? Memories 2, 4, 5 (empty) are left as they are.', 'asked');
+    assertEqual(app.confirms.length, confirmsBefore, 'no question');
+    assertEqual(app.container.querySelector('.footer-strip').classList.contains('is-target'), false, 'the strip recalls again');
     assertTrue(app.files.saved.some(file => file.name.endsWith('before Gig.json')), 'a backup first');
     const steps = app.labels.map(label => label.replace(/ \d+\/\d+$/, '')).filter((label, index, all) => label !== all[index - 1]);
     assertDeepEqual(steps, [
@@ -185,6 +193,13 @@ it('memory sets: To amp backs up the five memories, uploads each preset of the s
       'TX save memory 3', 'TX memory slot 3', 'TX sync: actual dump'
     ], 'frame order');
     assertEqual(app.nameBox().value, 'Walsh Hotel Solo', 'the last memory written plays');
+
+    // A full bank names no memories.
+    [2, 4, 5].forEach(slot => pick(app, slot, 'EarlyVH'));
+    app.presets('Save bank to amp');
+    assertDeepEqual([...app.container.querySelectorAll('.pr-banner:not([hidden]) .pr-banner-line')].map(line => line.textContent),
+      ['Store “Gig”', 'in all five memories'], 'a full bank');
+    app.presets('Cancel save');
   } finally {
     app.cleanup();
   }

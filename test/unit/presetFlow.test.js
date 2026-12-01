@@ -219,7 +219,7 @@ it('save to a memory: reads the amp settings, uploads them, then recalls the mem
     app.presets('Save to THR memory 2');
     await statusHas(app, 'Saved to memory 2');
     await until(() => app.container.querySelector('.footer-memory-button.is-selected'), 'the selected memory');
-    assertDeepEqual(app.confirms, ['Overwrite memory 2 on the amp?'], 'one question');
+    assertDeepEqual(app.confirms, [], 'no question: the memory pressed on the armed strip is the confirmation');
     assertDeepEqual(app.labels, [
       'TX sync: actual dump', 'TX read memory 2',
       ...[1, 2, 3, 4, 5, 6, 7].map(n => `TX save memory 2 ${n}/7`),
@@ -242,9 +242,7 @@ it('save to a memory: when the recalled memory differs, the previous content is 
 
     app.presets('Save to THR memory 3');
     await statusHas(app, 'Save failed; memory 3 is unchanged');
-    assertDeepEqual(app.confirms, [
-      'Overwrite memory 3 on the amp?', 'Memory 3 does not hold what was sent. Put its previous content back?'
-    ], 'questions');
+    assertDeepEqual(app.confirms, ['Memory 3 does not hold what was sent. Put its previous content back?'], 'the question after the failed check');
     assertEqual(app.labels.filter(label => label.startsWith('TX save memory 3')).length, 14, 'two uploads of seven frames');
     assertEqual(app.labels.filter(label => label === 'TX read memory 3').length, 1, 'the memory is read once, for its previous content');
     assertEqual(app.labels.filter(label => label === 'TX memory slot 3').length, 2, 'the memory is recalled for each check');

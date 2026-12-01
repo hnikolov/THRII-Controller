@@ -1,5 +1,7 @@
-// Presets screen: an action row on what plays now (Import, Export, + Add, Save to amp), a
-// persistent list of presets for quick switching, and the amp memories' Backup and Restore. Self-contained like
+// Presets screen: a top row with the PRESETS │ BANKS tabs and the list's actions (+ Add, Import, Export), a persistent
+// list of presets for quick switching, and a bottom bar with the amp's actions (Save to amp, Backup, Restore) right
+// above the runtime's memory strip. Save to amp arms that strip: a press on a memory stores what plays now there (the
+// press is the confirmation; boot routes it), and a gold banner in place of the bar says so. Self-contained like
 // src/ai: it imports nothing from the rest of the app and gets every operation from boot, so it never touches the
 // store or sends a frame itself.
 // With saveSet, a switch beside Backup and Restore shows the banks instead (memory sets in the code): named groups of
@@ -9,6 +11,7 @@
 // deps (all from boot):
 //   run(action)        'export' (resolves to the text written, or null) | 'backup' | 'restore' | 'save:N'
 //   saveSet(name, texts)  five preset texts or null to the five memories; null when sets are off (flags.memorySets)
+//   armMemories({ slots, pick, onPick })  the memory strip as the target of a save; disarmMemories() ends it
 //   importText(text)   loads a .thrl6p text into the Actual settings; resolves to { ok, message, refused } (refused:
 //                      the text cannot be loaded at all; otherwise a failure is the amp's, and the text is fine)
 //   pickTexts(accept)  the file dialog with multiple selection; resolves to [{ name, text }]
@@ -66,7 +69,7 @@ function withName(text, name) {
 
 // storage, now and uuid are replaceable for tests.
 export function createPresetLibrary(deps, { storage = null, now = () => Date.now(), uuid = () => crypto.randomUUID() } = {}) {
-  const { run, saveSet, importText, pickTexts, saveFile, currentText, describe, differs, generation, cleanName, setName, isConnected, confirm, notify } = deps;
+  const { run, saveSet, armMemories, disarmMemories, importText, pickTexts, saveFile, currentText, describe, differs, generation, cleanName, setName, isConnected, confirm, notify } = deps;
   // The list survives a reload where the browser allows storage (reading localStorage can throw).
   const stored = action => {
     try { return action(storage || globalThis.localStorage); } catch { return null; }
@@ -87,7 +90,9 @@ export function createPresetLibrary(deps, { storage = null, now = () => Date.now
   let connected = false;
   // An import of this screen runs: the rows take no input.
   let busy = false;
-  let slotsOpen = false;
+  // A save waiting for its target: { kind: 'save' } (a memory to be pressed on the strip) or { kind: 'bank', setId,
+  // slots } (the open bank's memories, shown on the strip until SAVE). The bottom bar shows its banner meanwhile.
+  let armed = null;
   // 'presets' or 'sets'; in sets mode one set may be open, and a tap on one of its memories picks an entry for it
   // from the presets list ({ setId, slot }).
   let mode = 'presets';
@@ -418,12 +423,69 @@ export function createPresetLibrary(deps, { storage = null, now = () => Date.now
     render();
   }
 
+  const filledSlots = set => SLOTS.filter(slot => entryOf(set.slots[slot - 1]));
+
+  // Ends a waiting save; the strip recalls again.
+  function disarm() {
+    if (!armed) return;
+    armed = null;
+    disarmMemories();
+  }
+
+  function cancelArmed() {
+    disarm();
+    render();
+  }
+
+  // SAVE TO AMP: in the presets mode the strip waits for the memory that what plays now goes to; in the banks mode it
+  // shows which memories the open bank writes, until SAVE in the banner.
+  function armSave() {
+    if (mode === 'sets') {
+      const set = setOf(openSet);
+      armed = { kind: 'bank', setId: set.id, slots: filledSlots(set) };
+      armMemories({ slots: armed.slots, pick: false });
+    } else {
+      armed = { kind: 'save' };
+      armMemories({
+        slots: SLOTS,
+        pick: true,
+        onPick: (slot) => {
+          armed = null;
+          render();
+          run(`save:${slot}`);
+        }
+      });
+    }
+    render();
+  }
+
   async function saveSetToAmp() {
     const set = setOf(openSet);
+    disarm();
     if (!set || busy) return;
     await withBusy(() => saveSet(set.name, set.slots.map(id => (entryOf(id) || {}).text || null)));
     checkEdited();
     render();
+  }
+
+  // A banner's two lines: what a tap does, and on the second line what it is about (a name reads best on its own line).
+  function bannerLines() {
+    if (picking) return [`Tap a preset for memory ${picking.slot}`, `of “${setOf(picking.setId).name}”`];
+    if (armed.kind === 'bank') {
+      const set = setOf(armed.setId);
+      const kept = SLOTS.filter(slot => !armed.slots.includes(slot));
+      let where = `in memories ${armed.slots.join(', ')} (${kept.join(', ')} kept)`;
+      if (!kept.length) where = 'in all five memories';
+      else if (armed.slots.length === 1) where = `in memory ${armed.slots[0]} (${kept.join(', ')} kept)`;
+      return [`Store “${set.name}”`, where];
+    }
+    let name = '';
+    try {
+      name = describe(currentText()).name;
+    } catch {
+      // No settings to describe: the banner names none.
+    }
+    return ['Tap a memory below to store', name ? `“${name}”` : 'what plays now'];
   }
 
   // A memory row works as the preset's list row: a tap on the name loads it, and the loaded one shows * and ↻ when
@@ -450,7 +512,7 @@ export function createPresetLibrary(deps, { storage = null, now = () => Date.now
       button({ class: 'pr-icon', 'aria-label': `Choose preset for memory ${slot}`, title: 'Choose another preset', text: '⇄' }, startPick),
       button({ class: 'pr-icon pr-remove', 'aria-label': `Clear memory ${slot}`, title: 'Empty this memory (the preset stays in the list)', text: '×' }, () => {
         setSlot(set, slot, null);
-        renderSets();
+        render();
       }));
   }
 
@@ -462,7 +524,7 @@ export function createPresetLibrary(deps, { storage = null, now = () => Date.now
         ? nameInput('Bank name')
         : button({ class: 'pr-name', 'aria-expanded': String(isOpen), text: `${isOpen ? '▾' : '▸'} ${set.name}` }, () => {
           openSet = isOpen ? null : set.id;
-          renderSets();
+          render();
         }),
       el('span', { class: 'pr-count', text: `${filled}/${SLOTS.length}` }),
       renameButton(set, true),
@@ -471,10 +533,7 @@ export function createPresetLibrary(deps, { storage = null, now = () => Date.now
   }
 
   function renderSets() {
-    const open = setOf(openSet);
     view.search.hidden = true;
-    view.exportSet.disabled = !open;
-    view.toAmp.disabled = !(open && connected && open.slots.some(entryOf));
     view.list.replaceChildren(...(memorySets.sets.length ? memorySets.sets.flatMap(setRows) : [
       el('p', { class: 'pr-hint', text: '+ New makes a bank: one preset of the list for each of the five amp memories.' }),
       el('p', { class: 'pr-hint', text: 'Save to amp then saves them all; an empty memory is left as it is.' })
@@ -485,9 +544,9 @@ export function createPresetLibrary(deps, { storage = null, now = () => Date.now
   const renderBody = () => (mode === 'sets' && !picking ? renderSets() : renderList());
 
   function setMode(next) {
+    disarm();
     mode = next;
     picking = null;
-    slotsOpen = false;
     render();
   }
 
@@ -495,32 +554,39 @@ export function createPresetLibrary(deps, { storage = null, now = () => Date.now
     if (!view) return;
     connected = isConnected();
     const sets = mode === 'sets';
-    [view.saveToggle, view.backup, view.restore].forEach((node) => { node.disabled = !connected; });
-    view.saveToggle.setAttribute('aria-expanded', String(slotsOpen && connected));
-    view.actions.hidden = sets;
-    view.slots.hidden = sets || !(slotsOpen && connected);
-    if (view.setActions) {
-      view.setActions.hidden = !sets || !!picking;
-      view.pickBar.hidden = !picking;
-      if (picking) view.pickLabel.textContent = `Memory ${picking.slot} · ${setOf(picking.setId).name}`;
-      view.modes.forEach(node => node.setAttribute('aria-pressed', String(node.dataset.mode === mode)));
+    const open = setOf(openSet);
+    // A waiting save ends when the amp goes, and a bank's when what it shows changed (another bank, a memory edited).
+    const bankChanged = armed && armed.kind === 'bank'
+      && (!open || armed.setId !== open.id || filledSlots(open).join() !== armed.slots.join());
+    if (armed && (!connected || bankChanged)) disarm();
+
+    // While a preset is picked for a bank's memory, the tabs still switch (which ends the pick); the actions wait.
+    view.presetTools.hidden = sets;
+    if (view.tabs) {
+      view.tabs.forEach(tab => tab.setAttribute('aria-selected', String(tab.dataset.mode === mode)));
+      view.bankTools.hidden = !sets;
+      view.bankTools.querySelectorAll('button').forEach((node) => { node.disabled = !!picking; });
+      if (!picking) view.exportSet.disabled = !open;
+    }
+
+    // The bottom: the amp's actions, or the banner of a waiting save or of a pick.
+    const banner = armed || picking;
+    view.bar.hidden = !!banner;
+    view.banner.hidden = !banner;
+    view.toAmp.disabled = !connected || (sets && !(open && filledSlots(open).length));
+    view.toAmp.setAttribute('aria-label', sets ? 'Save bank to amp' : 'Save to amp memory');
+    [view.backup, view.restore].forEach((node) => { node.disabled = !connected; });
+    if (banner) {
+      view.bannerText.replaceChildren(...bannerLines().map(line => el('span', { class: 'pr-banner-line', text: line })));
+      view.bannerSave.hidden = !armed || armed.kind !== 'bank';
+      view.bannerCancel.setAttribute('aria-label', picking ? 'Cancel pick' : 'Cancel save');
     }
     if (!renaming) renderBody();
   }
 
   function build(host) {
     document.head.append(el('link', { rel: 'stylesheet', href: new URL('./presets.css', import.meta.url).href }));
-    const saveToggle = button({ class: 'pr-action', 'aria-label': 'Save to amp memory', 'aria-expanded': 'false', text: 'Save to amp ▾' }, () => {
-      slotsOpen = !slotsOpen;
-      render();
-    });
-    const slots = el('div', { class: 'pr-slots' },
-      el('span', { class: 'pr-label', text: 'Save to amp memory' }),
-      ...SLOTS.map(slot => button({ class: 'pr-slot', 'aria-label': `Save to THR memory ${slot}`, text: String(slot) }, () => {
-        slotsOpen = false;
-        render();
-        run(`save:${slot}`);
-      })));
+    const text = (props, onClick) => button({ class: 'pr-text', ...props }, onClick);
     const searchInput = el('input', { type: 'search', 'aria-label': 'Search presets', placeholder: 'Search…', autocomplete: 'off' });
     searchInput.addEventListener('input', () => {
       query = searchInput.value;
@@ -531,48 +597,65 @@ export function createPresetLibrary(deps, { storage = null, now = () => Date.now
       ampFilter = null;
       renderList();
     });
-    const list = el('div', { class: 'pr-list' });
-    const backup = button({ class: 'pr-action', text: 'Backup' }, () => run('backup'));
-    const restore = button({ class: 'pr-action', text: 'Restore' }, () => run('restore'));
-    const actions = el('div', { class: 'pr-actions' },
-      button({ class: 'pr-action', text: 'Import' }, importFiles),
-      button({ class: 'pr-action', text: 'Export' }, exportFile),
-      button({ class: 'pr-action', 'aria-label': 'Add', title: 'Keep what plays now in the list', text: '+ Add' }, addCurrent),
-      saveToggle);
-    view = { actions, saveToggle, slots, search: el('div', { class: 'pr-search' }, searchInput, ampChip, count), count, ampChip, list, backup, restore };
-
-    // Sets mode: its action row in place of the presets one, and the bar of a memory being picked in place of both.
-    let modeSwitch = el('span', { class: 'pr-label', text: 'Amp memories' });
-    const setParts = [];
-    if (saveSet) {
-      view.exportSet = button({ class: 'pr-action', 'aria-label': 'Export bank', text: 'Export' }, exportSet);
-      view.toAmp = button({ class: 'pr-action', 'aria-label': 'Save bank to amp', text: 'Save to amp' }, saveSetToAmp);
-      view.setActions = el('div', { class: 'pr-actions' },
-        button({ class: 'pr-action', 'aria-label': 'Import banks', text: 'Import' }, importSets),
-        view.exportSet,
-        button({ class: 'pr-action', 'aria-label': 'New bank', text: '+ New' }, newSet),
-        view.toAmp);
-      view.pickLabel = el('span', { class: 'pr-label' });
-      view.pickBar = el('div', { class: 'pr-actions pr-pick' }, view.pickLabel, button({ class: 'pr-action', 'aria-label': 'Cancel pick', text: 'Cancel' }, () => {
+    const presetTools = el('div', { class: 'pr-tools' },
+      text({ 'aria-label': 'Add', title: 'Keep what plays now in the list', text: '+ Add' }, addCurrent),
+      text({ text: 'Import' }, importFiles),
+      text({ text: 'Export', title: 'Export what plays now' }, exportFile));
+    const toAmp = text({ text: 'Save to amp' }, armSave);
+    const backup = text({ text: 'Backup' }, () => run('backup'));
+    const restore = text({ text: 'Restore' }, () => run('restore'));
+    const bannerLabel = el('span', { class: 'pr-banner-text' });
+    const bannerSave = button({ class: 'pr-banner-button', 'aria-label': 'Save the bank now', text: 'Save' }, saveSetToAmp);
+    // Cancel ends what the banner waits for: a pick, or a save.
+    const bannerCancel = button({ class: 'pr-banner-button', text: 'Cancel' }, () => {
+      if (picking) {
         picking = null;
         render();
-      }));
-      view.modes = [['presets', 'Presets'], ['sets', 'Banks']].map(([key, text]) => {
-        const node = button({ class: 'pr-mode-button', 'aria-pressed': String(key === mode), text }, () => setMode(key));
-        node.dataset.mode = key;
-        return node;
+      } else {
+        cancelArmed();
+      }
+    });
+    view = {
+      top: el('div', { class: 'pr-top' }),
+      presetTools,
+      search: el('div', { class: 'pr-search' }, searchInput, ampChip, count),
+      count,
+      ampChip,
+      list: el('div', { class: 'pr-list' }),
+      // The amp's actions, and in their place the banner of a waiting save or of a pick.
+      bar: el('div', { class: 'pr-bar' }, toAmp, el('span', { class: 'pr-gap' }), backup, restore),
+      banner: el('div', { class: 'pr-banner' }, bannerLabel, bannerSave, bannerCancel),
+      bannerText: bannerLabel,
+      bannerSave,
+      bannerCancel,
+      toAmp,
+      backup,
+      restore
+    };
+
+    // With banks: the tabs on the left of the top row, and the banks' own actions in place of the presets' ones.
+    if (saveSet) {
+      view.tabs = [['presets', 'Presets'], ['sets', 'Banks']].map(([key, label]) => {
+        const tab = button({ class: 'pr-tab', role: 'tab', 'aria-selected': String(key === mode), text: label }, () => setMode(key));
+        tab.dataset.mode = key;
+        return tab;
       });
-      modeSwitch = el('div', { class: 'pr-mode', role: 'group', 'aria-label': 'Show presets or banks' }, ...view.modes);
-      setParts.push(view.setActions, view.pickBar);
+      view.exportSet = text({ 'aria-label': 'Export bank', text: 'Export' }, exportSet);
+      view.bankTools = el('div', { class: 'pr-tools' },
+        text({ 'aria-label': 'New bank', text: '+ New' }, newSet),
+        text({ 'aria-label': 'Import banks', text: 'Import' }, importSets),
+        view.exportSet);
+      view.top.append(el('div', { class: 'pr-tabs', role: 'tablist', 'aria-label': 'Presets or banks' }, ...view.tabs), presetTools, view.bankTools);
+    } else {
+      view.top.append(el('span', { class: 'pr-gap' }), presetTools);
     }
 
     host.replaceChildren(el('section', { class: 'pr-screen', 'aria-label': 'Presets' },
-      actions,
-      ...setParts,
-      slots,
+      view.top,
       view.search,
-      list,
-      el('div', { class: 'pr-memories' }, modeSwitch, backup, restore)));
+      view.list,
+      view.bar,
+      view.banner));
   }
 
   return {
@@ -581,6 +664,10 @@ export function createPresetLibrary(deps, { storage = null, now = () => Date.now
       if (!view) build(host);
       checkEdited();
       render();
+    },
+    // Another screen is shown: a waiting save ends.
+    cancelArmed() {
+      if (armed) cancelArmed();
     },
     // The settings or the connection changed. Renders only when what the screen shows changed.
     update() {

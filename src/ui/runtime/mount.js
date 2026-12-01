@@ -18,6 +18,8 @@ export function mountRuntime(rootEl, { store, intents, layout = RUNTIME_LAYOUT }
     setBusy: busy => app.setBusy(busy),
     // A page's background work (key of layout.pages): a dot on its button while it runs.
     setPageActivity: (key, active) => app.memory.setPageActivity(key, active),
+    // The memory strip as the target of a save: { slots, pick } or null (see MemoryView.setTarget).
+    setMemoryTarget: target => app.memory.setTarget(target),
     destroy() {
       app.setStatus('');
       unsubscribe();

@@ -20,6 +20,9 @@
   --shadow: 0 14px 30px rgba(0, 0, 0, 0.35);
   --app-width: 390px;
   --header-height: 28px;
+  /* The bottom band of a page (the Presets bar and its banners, the AI credit): as high as a two-line banner, its
+     button 32 px + 2 × 6 px padding + the 1 px rule on top, so the band keeps one height whatever it shows. */
+  --page-band-height: 45px;
   --label-gap: 0px;
   --label-offset-y: -2px;
   --knob-size: 72px;
@@ -341,22 +344,58 @@ body {
   color: var(--ink);
 }
 
-/* Shell feedback: over the bottom of the body, above the footer strip. It never takes input. */
+/* The strip as the target of a save (Presets page): the memories it writes outlined in a lighter gold, the ones it
+   keeps dimmed. The active memory, the one a save overwrites while it plays, keeps an underline in place of its fill. */
+.footer-strip.is-target .strip-item {
+  padding: 4px 3px;
+}
+
+.footer-strip.is-target .footer-memory-button {
+  min-height: calc(var(--header-height) - 8px);
+  background: transparent;
+  color: #fff6da;
+}
+
+.footer-strip.is-target .footer-memory-button.is-written {
+  border: 1px solid #fff6da;
+  background: rgba(255, 246, 218, 0.16);
+}
+
+.footer-strip.is-target .footer-memory-button.is-kept {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.footer-strip.is-target .footer-memory-button.is-selected {
+  text-decoration: underline;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 4px;
+}
+
+/* Shell feedback: an ink band flush on the footer strip, full width, at least as high as a page's bottom band, which
+   it covers while shown (gold bands wait for a tap; this one only tells). A long text wraps and the band grows
+   upwards. A tap on it hides it (appView). A failure has a red edge. */
 .status-toast {
   position: absolute;
-  left: 8px;
-  right: 8px;
-  bottom: calc(var(--header-height) + 8px);
+  left: 0;
+  right: 0;
+  bottom: var(--header-height);
   z-index: 200;
-  padding: 6px 10px;
+  display: flex;
+  align-items: center;
+  min-height: var(--page-band-height);
+  padding: 6px 12px;
   background: var(--ink);
   color: var(--paper);
   font-family: var(--ui-font-family);
   font-size: 12px;
   line-height: 1.3;
-  text-align: center;
-  pointer-events: none;
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3);
+  text-align: left;
+  cursor: pointer;
+}
+
+.status-toast.is-failure {
+  border-left: 4px solid #c8402f;
 }
 
 .status-toast[hidden] {
@@ -481,6 +520,12 @@ body {
 /* The amp panel meets the selected tab above it: no raised edge on top, or a light line would cut the tab off. */
 .module-section.amp-head {
   box-shadow: inset 0 -1px 0 rgba(61, 53, 37, 0.18);
+}
+
+/* Likewise the last row meets the selected memory below it, whose settings the knob area shows: no shaded edge at the
+   bottom. */
+.module-row:last-child .module-section {
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.55);
 }
 
 .module-head {
@@ -1089,6 +1134,7 @@ button.module-badge:disabled {
   :root {
     --app-width: 100vw;
     --header-height: 42px;
+    --page-band-height: 51px;
     --ui-font-size: 14px;
     --knob-size: min(18vw + 2px, 78px);
     --center-font-size: min(4.1vw, 16px);

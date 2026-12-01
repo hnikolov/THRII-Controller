@@ -80,8 +80,8 @@ Standing checks after a change (grep): rules 1, 7 and 8, and no assignment to st
 | Memory press in the app | `buildSelectPreset` -> Actual read -> units replaced, then `activeSlot` set. |
 | Import a preset | `presetModel.parseThrl6Preset` -> `presetToPlan` (names to ids via the symbol table) -> `applyPresetPlan` (`'import'`). With an amp and `quickImport`: one patch built on the amp's Actual dump (`memoryPatch.buildPresetPatch`, on a read made right before) is uploaded to the Actual settings, unless that read shows the amp already plays the preset (`memoryDifferences` empty: nothing is sent); otherwise, or if that patch cannot be built or the amp then differs, value by value (`boot.sendPlan`). A read or send that fails ends the import (no value-by-value fallback onto an amp that is not answering). Then the amp is read back and compared (`comparePlan`). The result `{ ok, message, refused }` tells a text that cannot be loaded (`refused`) from a failure of the amp: the Presets list and the AI screen keep a preset the amp failed to take, so a tap tries again. |
 | Export | `storeToPreset` -> `presetToText` -> file. Works without an amp. |
-| Save to memory | the amp's own Actual dump, renamed, uploaded to the memory (`buildSlotUploadFrames`, 18 ms per frame), recalled after 300 ms, compared. The old content is read first and offered back if the check fails. |
-| Save a bank | a bank (memory set) is five list entries or empty. Like Restore: the five memories go to a file first; then for each filled memory a patch built from the preset on the Actual dump read once before (`buildPresetPatch`; a preset that cannot be built is sent value by value and the Actual dump it leaves is taken) is uploaded, recalled and compared as in Save to memory. An empty memory is not touched; the first memory that does not verify ends it. |
+| Save to memory | SAVE TO AMP on the Presets page arms the memory strip (`setMemoryTarget`; a banner replaces the amp actions), and a press on a memory there is the choice and the confirmation: `boot` routes it to the save instead of a recall. Another screen, a disconnect or CANCEL ends the arming. Then the amp's own Actual dump, renamed, uploaded to the memory (`buildSlotUploadFrames`, 18 ms per frame), recalled after 300 ms, compared. The old content is read first and offered back if the check fails. |
+| Save a bank | a bank (memory set) is five list entries or empty. SAVE TO AMP shows on the strip which memories it writes (outlined) and keeps (dimmed), with a banner; its SAVE is the confirmation. Like Restore: the five memories go to a file first; then for each filled memory a patch built from the preset on the Actual dump read once before (`buildPresetPatch`; a preset that cannot be built is sent value by value and the Actual dump it leaves is taken) is uploaded, recalled and compared as in Save to memory. An empty memory is not touched; the first memory that does not verify ends it. |
 | Backup / Restore | read the five memories into one JSON file; restore uploads them (a backup of the current memories is written first). Format notes: [backup_format_comparison.md](backup_format_comparison.md). |
 | Import AI | the shell checks `<API_BASE>/health` at start; the AI screen asks the generator and hands the `.thrl6p` text to the same import. |
 | Offline and updates | `sw.js` caches the release set and serves the app page from it; a new release waits until the update button is pressed or the app is closed. Details: [release.md](release.md). |
@@ -198,12 +198,12 @@ Browser storage (per site, `localStorage`): the Presets list (`thrii.presets`), 
 
 | File | Purpose |
 |---|---|
-| `mount.js` | The only entry point: mounts the views, re-renders on every commit, returns the shell handle (`setConnection`, `setStatus`, `setBusy`, `setAppInfo`, ...). |
+| `mount.js` | The only entry point: mounts the views, re-renders on every commit, returns the shell handle (`setConnection`, `setStatus`, `setBusy`, `setAppInfo`, `setMemoryTarget`, ...). |
 | `layout.js` | Declarative screen: which unit and parameter each control reads, amp families, effect types, cabinets. |
 | `viewModel.js` | Store state to what the views show (knob values, types, LEDs). |
 | `intents.js` | User actions to store commits and writes (no protocol imports; the shell supplies the senders). |
-| `appView.js` | The whole tree, page switching, status toast, busy state. |
-| `memoryView.js` | Top strip (tabs, preset name, CONNECT, version, update button) and memory buttons. |
+| `appView.js` | The whole tree, page switching, status messages (an ink band on the memory strip, shown longer for a long text, hidden at a tap, a red edge for a failure), busy state. |
+| `memoryView.js` | Top strip (tabs, preset name, CONNECT, version, update button) and memory buttons; the buttons' armed look while they are the target of a save (`setTarget`). |
 | `ampView.js`, `moduleView.js` | Amp header and knobs; one effect or dynamics module. |
 | `knobView.js`, `ledView.js`, `unitSelectorView.js` | Knob, LED and dropdown controls. |
 | `tapTempo.js` | Tap tempo timing. |
@@ -213,7 +213,7 @@ Browser storage (per site, `localStorage`): the Presets list (`thrii.presets`), 
 
 | File | Purpose |
 |---|---|
-| `ui/presets/presetLibrary.js`, `presets.css` | Presets screen: action row, stored list, backup and restore; with `memorySets` a PRESETS │ BANKS switch and the banks (the open one shows its five memories: a tap on one loads its preset as the list does, ⇄ picks it from the presets list, × empties it; export as `thrii-memory-set` JSON holding the preset texts; either Import takes preset and bank files alike, sorting them by content, and skips a bank already there). |
+| `ui/presets/presetLibrary.js`, `presets.css` | Presets screen: a top row (PRESETS │ BANKS tabs with `memorySets`, the list's actions as text buttons), the stored list, and a bottom bar (Save to amp, Backup, Restore) that a two-line banner replaces while a save waits for the memory strip or a preset is picked for a bank memory; the banks (the open one shows its five memories: a tap on one loads its preset as the list does, ⇄ picks it from the presets list, × empties it; export as `thrii-memory-set` JSON holding the preset texts; either Import takes preset and bank files alike, sorting them by content, and skips a bank already there). |
 | `ai/aiPresets.js`, `aiPresets.css` | Import AI screen: request fields, versions, sounds list. |
 | `ai/api.js` | Calls to the generator and the proxy health check. |
 | `ai/config.js` | Proxy address, amp ids by model code, limits, credit. |

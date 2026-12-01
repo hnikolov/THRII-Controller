@@ -15,6 +15,7 @@ export class MemoryView {
     this.label = labelFor(null);
     this.modified = false;
     this.slotButtons = [];
+    this.target = null;
   }
 
   buildTop() {
@@ -135,14 +136,22 @@ export class MemoryView {
       const button = document.createElement('button');
       button.type = 'button';
       button.className = 'footer-memory-button';
-      button.setAttribute('aria-label', `Recall memory slot ${slotNumber}`);
       button.addEventListener('click', () => this.onSelectSlot(slotNumber));
       this.slotButtons.push(button);
       slot.append(button);
       strip.append(slot);
     }
+    this.strip = strip;
     this.renderSlots();
     return strip;
+  }
+
+  // Shell-driven: the strip as the target of a save from the Presets page, or null for its normal recall. slots are the
+  // memories the save writes (outlined); the others are kept (dimmed). With pick, a press chooses the memory to write
+  // (the shell routes it); without, the strip only shows what a bank save writes, and takes no presses.
+  setTarget(target) {
+    this.target = target;
+    this.renderSlots();
   }
 
   // Store-driven update: the name is the preset name from the dump, or the default label for the slot.
@@ -171,12 +180,19 @@ export class MemoryView {
   }
 
   renderSlots() {
+    const target = this.target;
+    if (this.strip) this.strip.classList.toggle('is-target', !!target);
     this.slotButtons.forEach((button, index) => {
       const slotNumber = index + 1;
       const selected = this.activeSlot === slotNumber;
       button.textContent = `${slotNumber}${selected && this.modified ? ' *' : ''}`;
       button.classList.toggle('is-selected', selected && !this.modified);
       button.setAttribute('aria-pressed', String(selected && !this.modified));
+      const written = !!target && target.slots.includes(slotNumber);
+      button.classList.toggle('is-written', written);
+      button.classList.toggle('is-kept', !!target && !written);
+      button.disabled = !!target && !(target.pick && written);
+      button.setAttribute('aria-label', target && target.pick ? `Save to memory ${slotNumber}` : `Recall memory slot ${slotNumber}`);
     });
   }
 }

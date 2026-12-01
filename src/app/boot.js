@@ -372,6 +372,14 @@ export async function boot(rootEl, {
     }
     : async () => noPresets();
 
+  // The memory strip armed by the Presets page as the target of a save ({ slots, pick, onPick }), or null. While it
+  // picks, a press on a memory is the save's choice, not a recall.
+  let memoryTarget = null;
+  const setMemoryTarget = (target) => {
+    memoryTarget = target;
+    runtime.setMemoryTarget(target && { slots: target.slots, pick: target.pick });
+  };
+
   // The Presets page: the list and the actions of presetFlow, on the store through these callbacks only.
   const ampLabels = new Map(RUNTIME_LAYOUT.ampGroups.flatMap(group => group.items).map(item => [item.value, item.label]));
   const planOf = text => presetToPlan(parseThrl6Preset(JSON.parse(text)), lookups);
@@ -380,6 +388,8 @@ export async function boot(rootEl, {
   const library = presets ? createPresetLibrary({
     run: presets.run,
     saveSet: flags.memorySets ? presets.saveSet : null,
+    armMemories: setMemoryTarget,
+    disarmMemories: () => setMemoryTarget(null),
     importText,
     pickTexts: accept => files.pickTexts(accept),
     saveFile: async (name, text) => {
@@ -418,7 +428,13 @@ export async function boot(rootEl, {
     typeKeyOf,
     paramIdOf: typeKeyOf,
     onSelectSlot: slot => {
-      if (fixture) {
+      if (memoryTarget) {
+        const { pick, onPick } = memoryTarget;
+        if (pick) {
+          setMemoryTarget(null);
+          onPick(slot);
+        }
+      } else if (fixture) {
         store.commit(state => { state.activeSlot = slot; }, 'device');
       } else {
         selectPreset(slot);
@@ -427,6 +443,10 @@ export async function boot(rootEl, {
     onSelectUnit: sendUnitType,
     onConnect: () => connect(),
     onDisconnect: disconnect,
+    // A save armed on the Presets page ends when another screen is shown.
+    onShowPage: (key) => {
+      if (library && key !== 'presets') library.cancelArmed();
+    },
     onOpenPage: (key, host) => {
       try {
         sources[key]({
