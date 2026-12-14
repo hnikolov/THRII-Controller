@@ -215,7 +215,7 @@ it('presets screen: Export checks what plays now and makes the list a choice; SE
     app.files.shareResult = 'txt';
     app.presets('Export');
     app.presets('Send files');
-    await statusHas(app, 'Sent EarlyVH as .txt');
+    await statusHas(app, 'Sent EarlyVH (as .txt files');
     app.files.shareResult = null;
     app.presets('Export');
     app.presets('Send files');

@@ -66,24 +66,32 @@ export function download(name, text) {
   setTimeout(() => URL.revokeObjectURL(url), 0);
 }
 
-// The share menu (Web Share) for files [{ name, text }]. Browsers share only some file types: Chrome takes no .thrl6p
-// and no .json, but plain text. A list the browser refuses under its real names goes as "<name>.txt" (the same text);
-// Import reads a file by its content, so either comes back in. Call it straight from a tap, as the share menu opens
-// only then: nothing before navigator.share waits. Resolves to 'shared', 'txt' (sent as .txt) or null (cancelled).
+// The share menu (Web Share) for files [{ name, text }]. Browsers share only some file types. The Chromium ones
+// (Chrome, Edge, Samsung Internet; the only ones with navigator.userAgentData) take no .thrl6p and no .json, but plain
+// text, and their canShare cannot tell: it says yes to any file, and share then fails with "Permission denied" (seen
+// on Android). There the files go as "<name>.txt", the same text; Import reads a file by its content, so either comes
+// back in. Another browser that refuses the real names gets .txt from its next tap on (a share uses up the tap, so it
+// cannot be retried at once). Call it straight from a tap, as the share menu opens only then: nothing before
+// navigator.share waits. Resolves to 'shared', 'txt' (sent as .txt) or null (cancelled).
+let refusesTypes = false;
 const asFiles = (list, txt) => list.map(({ name, text }) => new File([text], txt ? `${name}.txt` : name, { type: txt ? 'text/plain' : 'application/json' }));
-const shareable = files => typeof navigator.canShare === 'function' && navigator.canShare({ files });
 
 export function canShareFiles() {
-  return typeof navigator.share === 'function' && [false, true].some(txt => shareable(asFiles([{ name: 'a.thrl6p', text: '{}' }], txt)));
+  return typeof navigator.share === 'function' && typeof navigator.canShare === 'function'
+    && navigator.canShare({ files: asFiles([{ name: 'a.thrl6p', text: '{}' }], true) });
 }
 
 export async function shareFiles(list) {
-  const txt = !shareable(asFiles(list, false));
+  const txt = refusesTypes || !!navigator.userAgentData;
   try {
     await navigator.share({ files: asFiles(list, txt) });
     return txt ? 'txt' : 'shared';
   } catch (err) {
     if (err.name === 'AbortError') return null;
+    if (err.name === 'NotAllowedError' && !txt) {
+      refusesTypes = true;
+      throw new Error('this browser refuses .thrl6p and .json files; tap SEND again to send them as .txt');
+    }
     throw err;
   }
 }

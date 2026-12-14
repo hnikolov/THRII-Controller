@@ -284,7 +284,7 @@ export function createPresetLibrary(deps, { storage = null, now = () => Date.now
       notify('Send failed: ' + err.message);
       return;
     }
-    if (result) endSelect(files, 'Sent', result === 'txt' ? ' as .txt (this browser shares no .thrl6p or .json files); THR-II imports .txt files as they are' : '');
+    if (result) endSelect(files, 'Sent', result === 'txt' ? ' (as .txt files, which THR-II imports as they are)' : '');
   }
 
   async function saveSelected() {
