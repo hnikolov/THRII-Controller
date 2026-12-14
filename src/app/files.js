@@ -65,3 +65,25 @@ export function download(name, text) {
   link.remove();
   setTimeout(() => URL.revokeObjectURL(url), 0);
 }
+
+// The share menu (Web Share) for files [{ name, text }]. Browsers share only some file types: Chrome takes no .thrl6p
+// and no .json, but plain text. A list the browser refuses under its real names goes as "<name>.txt" (the same text);
+// Import reads a file by its content, so either comes back in. Call it straight from a tap, as the share menu opens
+// only then: nothing before navigator.share waits. Resolves to 'shared', 'txt' (sent as .txt) or null (cancelled).
+const asFiles = (list, txt) => list.map(({ name, text }) => new File([text], txt ? `${name}.txt` : name, { type: txt ? 'text/plain' : 'application/json' }));
+const shareable = files => typeof navigator.canShare === 'function' && navigator.canShare({ files });
+
+export function canShareFiles() {
+  return typeof navigator.share === 'function' && [false, true].some(txt => shareable(asFiles([{ name: 'a.thrl6p', text: '{}' }], txt)));
+}
+
+export async function shareFiles(list) {
+  const txt = !shareable(asFiles(list, false));
+  try {
+    await navigator.share({ files: asFiles(list, txt) });
+    return txt ? 'txt' : 'shared';
+  } catch (err) {
+    if (err.name === 'AbortError') return null;
+    throw err;
+  }
+}

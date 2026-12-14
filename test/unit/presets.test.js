@@ -67,6 +67,7 @@ it('presets screen: an edit marks the loaded row with * and ↻, which stores it
     assertDeepEqual(rows(app), ['> EarlyVH (Brown 1)', 'EarlyVH (Brown 1)'], 'a new entry, loaded; the old row has no * any more');
 
     app.presets('Export');
+    app.presets('Save files');
     await statusHas(app, 'Exported EarlyVH');
     assertEqual(rows(app).length, 2, 'exporting the loaded, unchanged entry adds nothing');
 
@@ -178,6 +179,87 @@ it('presets screen with an amp: a memory recall ends the loaded mark; Save, Back
     app.container.querySelectorAll('.footer-memory-button')[1].click();
     await until(() => !rows(app)[0].startsWith('> '), 'the recall ends the loaded mark');
     assertTrue(!rows(app)[0].endsWith('↻'), 'and offers no ↻');
+  } finally {
+    app.cleanup();
+  }
+});
+
+it('presets screen: Export checks what plays now and makes the list a choice; SEND shares the checked presets at once, SAVE writes them; Cancel and another screen end it', async () => {
+  const app = await bootApp();
+  try {
+    app.files.next = await Promise.all(['01. EarlyVH', 'walsh-hotel-solo', 'neo-classical-fury'].map(sample));
+    app.presets('Import');
+    await statusHas(app, 'Added 3 presets');
+    [...app.container.querySelectorAll('.pr-name')].find(button => button.textContent === 'EarlyVH').click();
+    await until(() => app.nameBox().value === 'EarlyVH', 'loaded');
+
+    const tap = name => [...app.container.querySelectorAll('.pr-name')].find(button => button.textContent === name).click();
+    const banner = () => !app.container.querySelector('.pr-banner').hidden && [...app.container.querySelectorAll('.pr-banner-line')].map(line => line.textContent).join(' | ');
+    const button = label => app.container.querySelector(`.pr-screen [aria-label="${label}"]`);
+
+    app.presets('Export');
+    assertDeepEqual([rows(app), banner()], [['Neo-Classical Fury (Brit)', 'Walsh Hotel Solo (Lead)', '> EarlyVH (Brown 1)'], 'Choose presets | 1 selected'],
+      'the loaded entry checked');
+    assertTrue(!app.container.querySelector('[aria-label^="Rename"]'), 'no row tools meanwhile');
+    assertDeepEqual([button('Add').disabled, button('Send files').hidden], [true, false], '+ Add waits; SEND offered');
+
+    tap('Walsh Hotel Solo');
+    app.presets('Send files');
+    await statusHas(app, 'Sent 2 presets');
+    const sent = app.files.shared[app.files.shared.length - 1];
+    assertDeepEqual(sent.map(file => file.name), ['Walsh Hotel Solo.thrl6p', 'EarlyVH.thrl6p'], 'one share, in list order');
+    assertEqual(JSON.parse(sent[1].text).data.meta.name, 'EarlyVH', 'the preset texts');
+    assertEqual(banner(), false, 'the choice ends');
+
+    // A browser that refuses .thrl6p gets .txt files, and says so; a cancelled share keeps the choice.
+    app.files.shareResult = 'txt';
+    app.presets('Export');
+    app.presets('Send files');
+    await statusHas(app, 'Sent EarlyVH as .txt');
+    app.files.shareResult = null;
+    app.presets('Export');
+    app.presets('Send files');
+    await new Promise(resolve => setTimeout(resolve, 20));
+    assertEqual(banner(), 'Choose presets | 1 selected', 'cancelled: still choosing');
+    tap('EarlyVH');
+    assertDeepEqual([banner(), button('Save files').disabled, button('Send files').disabled], ['Choose presets | tap to check', true, true], 'nothing checked');
+    app.presets('Cancel export');
+    assertEqual(banner(), false, 'Cancel ends it');
+
+    // Edited, what plays now has a row of its own, checked; saved with another one, it is kept in the list.
+    knobUp(app);
+    await until(() => rows(app)[2] === '> EarlyVH * (Brown 1) ↻', 'edited');
+    app.presets('Export');
+    assertEqual(rows(app)[0], '> What plays now: EarlyVH (Brown 1)', 'what plays now, checked');
+    tap('Neo-Classical Fury');
+    const before = app.files.saved.length;
+    app.presets('Save files');
+    await statusHas(app, 'Exported 2 presets');
+    assertDeepEqual(app.files.saved.slice(before).map(file => file.name), ['EarlyVH.thrl6p', 'Neo-Classical Fury.thrl6p'], 'two files');
+    assertDeepEqual(rows(app).slice(0, 2), ['> EarlyVH (Brown 1)', 'Neo-Classical Fury (Brit)'], 'what played is listed and loaded');
+
+    // Without a share menu there is no SEND; another screen ends the choice.
+    app.files.canShare = false;
+    app.presets('Export');
+    assertEqual(button('Send files').hidden, true, 'no SEND');
+    app.page('Amp settings');
+    app.page('Presets');
+    assertEqual(banner(), false, 'another screen ended it');
+  } finally {
+    app.cleanup();
+  }
+});
+
+it('presets screen: files shared to the app are listed as an Import of several is, on the Presets page', async () => {
+  const app = await bootApp();
+  try {
+    app.app.receiveFiles([await sample('01. EarlyVH'), await sample('walsh-hotel-solo'), { name: 'bad.thrl6p.txt', text: '{}' }]);
+    await statusHas(app, 'Added 2 presets; not loadable: bad.thrl6p.txt');
+    assertEqual(app.container.querySelector('.strip-page-button[aria-label="Presets"]').getAttribute('aria-pressed'), 'true', 'the Presets page shows');
+    assertDeepEqual(rows(app), ['Walsh Hotel Solo (Lead)', 'EarlyVH (Brown 1)'], 'listed, nothing loaded');
+    app.app.receiveFiles([await sample('01. EarlyVH')]);
+    await statusHas(app, 'Added 0 presets');
+    assertEqual(rows(app).length, 2, 'not twice');
   } finally {
     app.cleanup();
   }

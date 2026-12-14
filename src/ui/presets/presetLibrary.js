@@ -7,15 +7,19 @@
 // With saveSet, a switch beside Backup and Restore shows the banks instead (memory sets in the code): named groups of
 // five list entries, one per amp memory (or none: that memory is left as it is), saved to the amp in one go. A bank
 // refers to its entries, so an entry's update or rename shows in every bank; a bank file carries the preset texts.
+// Export (of either tab) makes the list a choice: a tap on a row checks it, and a banner in place of the bottom bar
+// sends the checked presets or banks as files to the share menu (SEND) or saves them (SAVE).
 //
 // deps (all from boot):
-//   run(action)        'export' (resolves to the text written, or null) | 'backup' | 'restore' | 'save:N'
+//   run(action)        'backup' | 'restore' | 'save:N'
 //   saveSet(name, texts)  five preset texts or null to the five memories; null when sets are off (flags.memorySets)
 //   armMemories({ slots, pick, onPick })  the memory strip as the target of a save; disarmMemories() ends it
 //   importText(text)   loads a .thrl6p text into the Actual settings; resolves to { ok, message, refused } (refused:
 //                      the text cannot be loaded at all; otherwise a failure is the amp's, and the text is fine)
 //   pickTexts(accept)  the file dialog with multiple selection; resolves to [{ name, text }]
-//   saveFile(name, text)  the save dialog; resolves to whether the file was written
+//   saveFiles(files)   [{ name, text }] to files (one: the save dialog); resolves to whether they were written
+//   shareFiles(files)  [{ name, text }] to the share menu; resolves to 'shared', 'txt' (sent as .txt files) or null
+//                      (cancelled); canShare() says whether the browser can share files at all
 //   currentText()      the current settings as .thrl6p text, under the header name (throws without settings)
 //   describe(text)     { name, amp } of a preset text the app can load (throws for one it cannot)
 //   differs(text)      whether the current settings (header name included) differ from a preset text
@@ -69,7 +73,7 @@ function withName(text, name) {
 
 // storage, now and uuid are replaceable for tests.
 export function createPresetLibrary(deps, { storage = null, now = () => Date.now(), uuid = () => crypto.randomUUID() } = {}) {
-  const { run, saveSet, armMemories, disarmMemories, importText, pickTexts, saveFile, currentText, describe, differs, generation, cleanName, setName, isConnected, confirm, notify } = deps;
+  const { run, saveSet, armMemories, disarmMemories, importText, pickTexts, saveFiles, shareFiles, canShare, currentText, describe, differs, generation, cleanName, setName, isConnected, confirm, notify } = deps;
   // The list survives a reload where the browser allows storage (reading localStorage can throw).
   const stored = action => {
     try { return action(storage || globalThis.localStorage); } catch { return null; }
@@ -98,6 +102,9 @@ export function createPresetLibrary(deps, { storage = null, now = () => Date.now
   let mode = 'presets';
   let openSet = null;
   let picking = null;
+  // Export's choice, or null: the ids of the checked entries (or banks, in sets mode), and what plays now when it is
+  // no unchanged entry ({ text, name, amp, checked }: a row of its own on top, kept in the list once it is exported).
+  let selecting = null;
   // The list's filters: the search text (matched against name and amp model) and an amp model picked from a row.
   let query = '';
   let ampFilter = null;
@@ -153,7 +160,8 @@ export function createPresetLibrary(deps, { storage = null, now = () => Date.now
   }
 
   // A file of either kind is taken by the Import of either mode (a file filter cannot tell a bank's .json from a
-  // backup, and an Android dialog that does not know .thrl6p needs JSON allowed). Banks become banks, the rest is
+  // backup, and an Android dialog that does not know .thrl6p needs JSON allowed; .txt: a file sent from a browser that
+  // shares no .thrl6p or .json, see shareFiles in src/app/files.js). Banks become banks, the rest is
   // listed; a file already in the list is not added again, nor a bank with the same name and memories.
   function addFiles(files) {
     const before = saved.entries.length;
@@ -186,7 +194,7 @@ export function createPresetLibrary(deps, { storage = null, now = () => Date.now
   // One preset file is loaded and listed; anything else is listed only. One file the amp failed to take is still
   // listed (not loaded), so a tap on its row tries again.
   async function importFiles() {
-    const picked = await pickTexts('.thrl6p,application/json');
+    const picked = await pickTexts('.thrl6p,application/json,.txt,text/plain');
     if (picked.length === 1 && !isBankText(picked[0].text)) {
       const { text } = picked[0];
       const result = await withBusy(() => importText(text));
@@ -211,10 +219,77 @@ export function createPresetLibrary(deps, { storage = null, now = () => Date.now
     return { entry, added: !!entry && !existing };
   }
 
-  // Export adds what it wrote, and never changes an existing entry (that is ↻'s job). Its own toast reports it.
-  async function exportFile() {
-    const text = await run('export');
-    if (text) keep(text);
+  // Export: the list becomes a choice, with what plays now checked (the open bank, in sets mode), so EXPORT then SAVE
+  // writes what plays now, as Export always did. A second tap on Export ends the choice.
+  function startSelect() {
+    if (busy) return;
+    if (selecting) {
+      selecting = null;
+      render();
+      return;
+    }
+    disarm();
+    picking = null;
+    selecting = { ids: new Set(), now: null };
+    if (mode === 'sets') {
+      if (setOf(openSet)) selecting.ids.add(openSet);
+    } else {
+      try {
+        const text = currentText();
+        checkEdited();
+        const entry = (!edited && loadedEntry()) || findText(text);
+        if (entry) selecting.ids.add(entry.id);
+        else selecting.now = { text, ...describe(text), checked: true };
+      } catch {
+        // No settings: nothing plays, nothing is checked.
+      }
+    }
+    render();
+  }
+
+  function toggle(id) {
+    if (selecting.ids.has(id)) selecting.ids.delete(id);
+    else selecting.ids.add(id);
+    render();
+  }
+
+  // The checked items as files, in list order: { label, name, text }.
+  function selectedFiles() {
+    if (mode === 'sets') {
+      return memorySets.sets.filter(set => selecting.ids.has(set.id))
+        .map(set => ({ label: set.name, name: `THR bank ${set.name}.json`, text: bankText(set) }));
+    }
+    const { now } = selecting;
+    return [...(now && now.checked ? [now] : []), ...saved.entries.filter(entry => selecting.ids.has(entry.id))]
+      .map(({ name, text }) => ({ label: name, name: `${name}.thrl6p`, text }));
+  }
+
+  // The files went out: the choice ends, and what plays now, when it was sent, is kept in the list (as Export did).
+  function endSelect(files, verb, note = '') {
+    const { now } = selecting;
+    selecting = null;
+    if (now && now.checked) keep(now.text);
+    const what = files.length === 1 ? files[0].label : plural(files.length, mode === 'sets' ? 'bank' : 'preset');
+    notify(`${verb} ${what}${note}`);
+    render();
+  }
+
+  // No await before shareFiles: the share menu opens only straight from the tap.
+  async function sendSelected() {
+    const files = selectedFiles();
+    let result;
+    try {
+      result = await shareFiles(files);
+    } catch (err) {
+      notify('Send failed: ' + err.message);
+      return;
+    }
+    if (result) endSelect(files, 'Sent', result === 'txt' ? ' as .txt (this browser shares no .thrl6p or .json files); THR-II imports .txt files as they are' : '');
+  }
+
+  async function saveSelected() {
+    const files = selectedFiles();
+    if (await saveFiles(files)) endSelect(files, 'Exported');
   }
 
   function addCurrent() {
@@ -312,27 +387,48 @@ export function createPresetLibrary(deps, { storage = null, now = () => Date.now
   const isRenaming = (item, isSet) => !!renaming && renaming.set === isSet && renaming.id === item.id;
   const renameButton = (item, isSet) => button({ class: 'pr-icon', 'aria-label': `Rename ${isSet ? 'bank ' : ''}${item.name}`, title: 'Rename', text: '✎' }, () => startRename(item, isSet));
 
-  // While picking, a tap on a row puts the entry in the memory picked, and the row has no other tools.
+  const checkMark = checked => el('span', { class: 'pr-check', text: checked ? '✓' : '' });
+  const checkButton = (text, checked, onTap) => button({ class: 'pr-name', 'aria-pressed': String(checked), text }, onTap);
+
+  // While picking, a tap on a row puts the entry in the memory picked, and the row has no other tools. While choosing
+  // for Export, a tap checks or unchecks it, and a ✓ marks it.
   function row(entry, current) {
-    const isSelected = entry === current;
+    const isSelected = selecting ? selecting.ids.has(entry.id) : entry === current;
     let name;
+    let tools = [];
     if (picking) name = button({ class: 'pr-name', text: entry.name }, () => assign(entry));
+    else if (selecting) name = checkButton(entry.name, isSelected, () => toggle(entry.id));
     else if (isRenaming(entry, false)) name = nameInput('Preset name');
     else name = button({ class: 'pr-name', text: `${entry.name}${isSelected && edited ? ' *' : ''}` }, () => load(entry));
-    const tools = picking ? [] : [
-      updateButton(entry, isSelected),
-      renameButton(entry, false),
-      button({ class: 'pr-icon pr-remove', 'aria-label': `Remove ${entry.name}`, title: 'Remove from the list', text: '×' }, () => remove(entry))
-    ];
-    const node = el('div', { class: `pr-entry${picking ? ' is-pick' : ''}${isSelected ? ' is-selected' : ''}` },
+    if (selecting) {
+      tools = [checkMark(isSelected)];
+    } else if (!picking) {
+      tools = [
+        updateButton(entry, isSelected),
+        renameButton(entry, false),
+        button({ class: 'pr-icon pr-remove', 'aria-label': `Remove ${entry.name}`, title: 'Remove from the list', text: '×' }, () => remove(entry))
+      ];
+    }
+    const node = el('div', { class: `pr-entry${picking ? ' is-pick' : ''}${selecting ? ' is-check' : ''}${isSelected ? ' is-selected' : ''}` },
       name,
       button({ class: 'pr-amp', 'aria-label': `Show only ${entry.amp}`, title: `Show only ${entry.amp}`, text: entry.amp }, () => {
         ampFilter = ampFilter === entry.amp ? null : entry.amp;
         renderList();
       }),
       ...tools);
-    if (isSelected) node.setAttribute('aria-current', 'true');
+    if (isSelected && !selecting) node.setAttribute('aria-current', 'true');
     return node;
+  }
+
+  // Export's row for what plays now when it is no unchanged entry.
+  function nowRow(now) {
+    return el('div', { class: `pr-entry is-check${now.checked ? ' is-selected' : ''}` },
+      checkButton(`What plays now: ${now.name}`, now.checked, () => {
+        now.checked = !now.checked;
+        render();
+      }),
+      el('span', { class: 'pr-amp', text: now.amp }),
+      checkMark(now.checked));
   }
 
   function renderList() {
@@ -345,7 +441,8 @@ export function createPresetLibrary(deps, { storage = null, now = () => Date.now
     view.ampChip.hidden = !ampFilter;
     view.ampChip.textContent = `${ampFilter} ×`;
     view.count.textContent = `${shown.length} / ${saved.entries.length}`;
-    view.list.replaceChildren(...(saved.entries.length ? shown.map(entry => row(entry, current)) : [
+    const now = selecting && selecting.now ? [nowRow(selecting.now)] : [];
+    view.list.replaceChildren(...now, ...(saved.entries.length ? shown.map(entry => row(entry, current)) : [
       el('p', { class: 'pr-hint', text: 'Import preset files — several at once, if you like.' }),
       el('p', { class: 'pr-hint', text: '+ Add keeps what plays now, for example a result of the AI screen.' })
     ]));
@@ -385,13 +482,9 @@ export function createPresetLibrary(deps, { storage = null, now = () => Date.now
   }
 
   // The file holds the preset texts as they are in the list, so an import finds the very same entries.
-  async function exportSet() {
-    const set = setOf(openSet);
-    if (!set) return;
+  function bankText(set) {
     const slots = SLOTS.map(slot => ({ slot, preset: (entryOf(set.slots[slot - 1]) || {}).text || null }));
-    if (await saveFile(`THR bank ${set.name}.json`, JSON.stringify({ format: SET_FORMAT, version: 1, name: set.name, slots }, null, 1) + '\n')) {
-      notify('Exported ' + set.name);
-    }
+    return JSON.stringify({ format: SET_FORMAT, version: 1, name: set.name, slots }, null, 1) + '\n';
   }
 
   // A bank file becomes a new bank; its presets are listed unless the list has them already. A file with a preset the
@@ -417,7 +510,7 @@ export function createPresetLibrary(deps, { storage = null, now = () => Date.now
   }
 
   async function importSets() {
-    const picked = await pickTexts('.json,application/json');
+    const picked = await pickTexts('.json,application/json,.txt,text/plain');
     if (!picked.length) return;
     report(addFiles(picked), 'banks');
     render();
@@ -470,6 +563,10 @@ export function createPresetLibrary(deps, { storage = null, now = () => Date.now
 
   // A banner's two lines: what a tap does, and on the second line what it is about (a name reads best on its own line).
   function bannerLines() {
+    if (selecting) {
+      const count = selectedFiles().length;
+      return [`Choose ${mode === 'sets' ? 'banks' : 'presets'}`, count ? `${count} selected` : 'tap to check'];
+    }
     if (picking) return [`Tap a preset for memory ${picking.slot}`, `of “${setOf(picking.setId).name}”`];
     if (armed.kind === 'bank') {
       const set = setOf(armed.setId);
@@ -519,6 +616,14 @@ export function createPresetLibrary(deps, { storage = null, now = () => Date.now
   function setRows(set) {
     const isOpen = set.id === openSet;
     const filled = set.slots.filter(id => entryOf(id)).length;
+    // While choosing for Export the banks stay closed, and a tap checks one.
+    if (selecting) {
+      const checked = selecting.ids.has(set.id);
+      return [el('div', { class: `pr-set is-check${checked ? ' is-selected' : ''}` },
+        checkButton(`▸ ${set.name}`, checked, () => toggle(set.id)),
+        el('span', { class: 'pr-count', text: `${filled}/${SLOTS.length}` }),
+        checkMark(checked))];
+    }
     const head = el('div', { class: isOpen ? 'pr-set is-selected' : 'pr-set' },
       isRenaming(set, true)
         ? nameInput('Bank name')
@@ -547,6 +652,7 @@ export function createPresetLibrary(deps, { storage = null, now = () => Date.now
     disarm();
     mode = next;
     picking = null;
+    selecting = null;
     render();
   }
 
@@ -560,17 +666,21 @@ export function createPresetLibrary(deps, { storage = null, now = () => Date.now
       && (!open || armed.setId !== open.id || filledSlots(open).join() !== armed.slots.join());
     if (armed && (!connected || bankChanged)) disarm();
 
-    // While a preset is picked for a bank's memory, the tabs still switch (which ends the pick); the actions wait.
+    // While a preset is picked for a bank's memory, the tabs still switch (which ends the pick); the actions wait. While
+    // choosing for Export, only Export (which ends the choice) and the tabs stay on.
     view.presetTools.hidden = sets;
+    view.presetTools.querySelectorAll('button').forEach((node) => { node.disabled = !!selecting && node !== view.exportFile; });
+    view.exportFile.setAttribute('aria-pressed', String(!!selecting));
     if (view.tabs) {
       view.tabs.forEach(tab => tab.setAttribute('aria-selected', String(tab.dataset.mode === mode)));
       view.bankTools.hidden = !sets;
-      view.bankTools.querySelectorAll('button').forEach((node) => { node.disabled = !!picking; });
-      if (!picking) view.exportSet.disabled = !open;
+      view.bankTools.querySelectorAll('button').forEach((node) => { node.disabled = !!picking || (!!selecting && node !== view.exportSet); });
+      view.exportSet.setAttribute('aria-pressed', String(!!selecting));
+      if (!picking && !selecting) view.exportSet.disabled = !memorySets.sets.length;
     }
 
-    // The bottom: the amp's actions, or the banner of a waiting save or of a pick.
-    const banner = armed || picking;
+    // The bottom: the amp's actions, or the banner of a waiting save, of a pick or of Export's choice.
+    const banner = armed || picking || selecting;
     view.bar.hidden = !!banner;
     view.banner.hidden = !banner;
     view.toAmp.disabled = !connected || (sets && !(open && filledSlots(open).length));
@@ -579,7 +689,14 @@ export function createPresetLibrary(deps, { storage = null, now = () => Date.now
     if (banner) {
       view.bannerText.replaceChildren(...bannerLines().map(line => el('span', { class: 'pr-banner-line', text: line })));
       view.bannerSave.hidden = !armed || armed.kind !== 'bank';
-      view.bannerCancel.setAttribute('aria-label', picking ? 'Cancel pick' : 'Cancel save');
+      const none = !!selecting && !selectedFiles().length;
+      view.bannerSend.hidden = !selecting || !canShare();
+      view.bannerFiles.hidden = !selecting;
+      [view.bannerSend, view.bannerFiles].forEach((node) => { node.disabled = none; });
+      let cancel = 'Cancel save';
+      if (picking) cancel = 'Cancel pick';
+      else if (selecting) cancel = 'Cancel export';
+      view.bannerCancel.setAttribute('aria-label', cancel);
     }
     if (!renaming) renderBody();
   }
@@ -600,15 +717,20 @@ export function createPresetLibrary(deps, { storage = null, now = () => Date.now
     const presetTools = el('div', { class: 'pr-tools' },
       text({ 'aria-label': 'Add', title: 'Keep what plays now in the list', text: '+ Add' }, addCurrent),
       text({ text: 'Import' }, importFiles),
-      text({ text: 'Export', title: 'Export what plays now' }, exportFile));
+      text({ text: 'Export', title: 'Send or save presets as files' }, startSelect));
     const toAmp = text({ text: 'Save to amp' }, armSave);
     const backup = text({ text: 'Backup' }, () => run('backup'));
     const restore = text({ text: 'Restore' }, () => run('restore'));
     const bannerLabel = el('span', { class: 'pr-banner-text' });
     const bannerSave = button({ class: 'pr-banner-button', 'aria-label': 'Save the bank now', text: 'Save' }, saveSetToAmp);
-    // Cancel ends what the banner waits for: a pick, or a save.
+    const bannerSend = button({ class: 'pr-banner-button', 'aria-label': 'Send files', title: 'Send to another app (chat, mail)', text: 'Send' }, sendSelected);
+    const bannerFiles = button({ class: 'pr-banner-button', 'aria-label': 'Save files', title: 'Save as files', text: 'Save' }, saveSelected);
+    // Cancel ends what the banner waits for: a pick, Export's choice, or a save.
     const bannerCancel = button({ class: 'pr-banner-button', text: 'Cancel' }, () => {
-      if (picking) {
+      if (selecting) {
+        selecting = null;
+        render();
+      } else if (picking) {
         picking = null;
         render();
       } else {
@@ -624,9 +746,12 @@ export function createPresetLibrary(deps, { storage = null, now = () => Date.now
       list: el('div', { class: 'pr-list' }),
       // The amp's actions, and in their place the banner of a waiting save or of a pick.
       bar: el('div', { class: 'pr-bar' }, toAmp, el('span', { class: 'pr-gap' }), backup, restore),
-      banner: el('div', { class: 'pr-banner' }, bannerLabel, bannerSave, bannerCancel),
+      banner: el('div', { class: 'pr-banner' }, bannerLabel, bannerSave, bannerSend, bannerFiles, bannerCancel),
       bannerText: bannerLabel,
       bannerSave,
+      bannerSend,
+      bannerFiles,
+      exportFile: presetTools.lastChild,
       bannerCancel,
       toAmp,
       backup,
@@ -640,7 +765,7 @@ export function createPresetLibrary(deps, { storage = null, now = () => Date.now
         tab.dataset.mode = key;
         return tab;
       });
-      view.exportSet = text({ 'aria-label': 'Export bank', text: 'Export' }, exportSet);
+      view.exportSet = text({ 'aria-label': 'Export banks', title: 'Send or save banks as files', text: 'Export' }, startSelect);
       view.bankTools = el('div', { class: 'pr-tools' },
         text({ 'aria-label': 'New bank', text: '+ New' }, newSet),
         text({ 'aria-label': 'Import banks', text: 'Import' }, importSets),
@@ -665,9 +790,19 @@ export function createPresetLibrary(deps, { storage = null, now = () => Date.now
       checkEdited();
       render();
     },
-    // Another screen is shown: a waiting save ends.
+    // Another screen is shown: a waiting save, and Export's choice, end.
     cancelArmed() {
-      if (armed) cancelArmed();
+      if (!armed && !selecting) return;
+      selecting = null;
+      cancelArmed();
+    },
+    // Files another app shared to this one (the installed app's share target), taken as an Import of several files.
+    // The banks tab shows when banks came.
+    receive(files) {
+      const result = addFiles(files);
+      report(result, result.banks ? 'banks' : 'presets');
+      if (result.banks && saveSet) setMode('sets');
+      else render();
     },
     // The settings or the connection changed. Renders only when what the screen shows changed.
     update() {

@@ -1,4 +1,4 @@
-import { parseThrl6Preset, presetFileName, presetToPlan, presetToText, storeToPreset } from '../domain/presetModel.js';
+import { parseThrl6Preset, presetToPlan } from '../domain/presetModel.js';
 import { applyPresetPlan, comparePlan } from '../state/applyPreset.js';
 import { findUnitById } from '../state/selectors.js';
 import { parsePatchName, withPatchName } from '../protocol/dumpParser.js';
@@ -18,8 +18,8 @@ const toBase64 = bytes => btoa(String.fromCharCode(...bytes));
 const fromBase64 = text => Uint8Array.from(atob(text), ch => ch.charCodeAt(0));
 const today = () => new Date().toISOString().slice(0, 10);
 
-// The actions of the Presets screen (run) and the import of a preset text (importText). Export and import work without
-// an amp (on the store); with an amp, an import also sends the preset and reads it back. Backup, Save and Restore need the amp.
+// The amp's actions of the Presets screen (run) and the import of a preset text (importText). Import works without an
+// amp (on the store); with an amp, it also sends the preset and reads it back. Backup, Save and Restore need the amp.
 // Import with an amp has two mechanisms. Quick (quickImport() true): one patch built from the preset is uploaded to the
 // Actual settings. Value by value: the type selects and parameter writes of the UI edits, with their pauses. The quick
 // one falls back to the other when its patch cannot be built, or when the amp then differs from the preset. A read or
@@ -30,18 +30,6 @@ const today = () => new Date().toISOString().slice(0, 10);
 // device() -> { firmware, identity }, lookups { idOfName, nameOf, stateIdOf, isKnownType }, files { pickText, choose, download }, confirm, notify, pause.
 export function createPresetFlow(deps) {
   const { store, sync, files, notify } = deps;
-
-  // The save dialog lets the user pick the folder (and change the file name) where the browser has one.
-  // Resolves to the text written, or null when the dialog was cancelled.
-  async function exportPreset() {
-    const name = (store.getState().presetName || '').trim() || 'My Preset';
-    const text = presetToText(storeToPreset(store.getState(), name));
-    const target = await files.choose(presetFileName(name));
-    if (!target) return null;
-    await target.write(text);
-    notify('Exported ' + name);
-    return text;
-  }
 
   // The import of a preset plan, whatever text it comes from (a file, a preset source). Resolves to the message shown.
   async function importPlan(plan) {
@@ -245,7 +233,7 @@ export function createPresetFlow(deps) {
     });
   }
 
-  const actions = { export: exportPreset, backup, restore, save };
+  const actions = { backup, restore, save };
 
   const failed = (name, err) => {
     const message = `${name} failed: ${err.message}`;
@@ -254,8 +242,7 @@ export function createPresetFlow(deps) {
   };
 
   return {
-    // action: 'export', 'backup', 'restore' or 'save:1' .. 'save:5'. Resolves to the action's result (Export: the text
-    // written, or null); failures are reported and resolve to null, never thrown.
+    // action: 'backup', 'restore' or 'save:1' .. 'save:5'. Failures are reported and resolve to null, never thrown.
     async run(action) {
       const [name, slot] = action.split(':');
       try {

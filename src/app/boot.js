@@ -17,7 +17,7 @@ import { createSyncFlow } from '../protocol/syncFlow.js';
 import { createRuntimeIntents } from '../ui/runtime/intents.js';
 import { RUNTIME_LAYOUT } from '../ui/runtime/layout.js';
 import { mountRuntime } from '../ui/runtime/mount.js';
-import { choose, download, pickText, pickTexts } from './files.js';
+import { canShareFiles, choose, download, pickText, pickTexts, shareFiles } from './files.js';
 import { createPresetFlow } from './presetFlow.js';
 import { createPresetLibrary } from '../ui/presets/presetLibrary.js';
 
@@ -43,7 +43,7 @@ export async function boot(rootEl, {
   presetSources = {},
   onStatus = () => {},
   sleep: pause = sleep,
-  files = { pickText, pickTexts, choose, download },
+  files = { pickText, pickTexts, choose, download, shareFiles, canShareFiles },
   confirm = text => window.confirm(text)
 } = {}) {
   const transports = createTransportManager();
@@ -381,6 +381,8 @@ export async function boot(rootEl, {
   };
 
   // The Presets page: the list and the actions of presetFlow, on the store through these callbacks only.
+  // File names lose the characters file systems refuse (a preset or bank name may have them).
+  const fileSafe = list => list.map(file => ({ ...file, name: file.name.replace(/[\\/:*?"<>|]/g, '').trim() }));
   const ampLabels = new Map(RUNTIME_LAYOUT.ampGroups.flatMap(group => group.items).map(item => [item.value, item.label]));
   const planOf = text => presetToPlan(parseThrl6Preset(JSON.parse(text)), lookups);
   // The last preset compared, with its plan: the loaded entry is compared after every store change.
@@ -392,11 +394,19 @@ export async function boot(rootEl, {
     disarmMemories: () => setMemoryTarget(null),
     importText,
     pickTexts: accept => files.pickTexts(accept),
-    saveFile: async (name, text) => {
-      const target = await files.choose(name);
-      if (target) await target.write(text);
+    // One file goes through the save dialog; several are downloads, as a browser opens one dialog per tap.
+    saveFiles: async (list) => {
+      const safe = fileSafe(list);
+      if (safe.length > 1) {
+        safe.forEach(file => files.download(file.name, file.text));
+        return true;
+      }
+      const target = await files.choose(safe[0].name);
+      if (target) await target.write(safe[0].text);
       return !!target;
     },
+    shareFiles: list => files.shareFiles(fileSafe(list)),
+    canShare: () => files.canShareFiles(),
     currentText: () => {
       const state = store.getState();
       return presetToText(storeToPreset(state, (state.presetName || '').trim() || 'My Preset'));
@@ -467,6 +477,12 @@ export async function boot(rootEl, {
 
   return {
     transports, connect, disconnect, activate, importText,
+    // Files another app shared to the installed app ([{ name, text }]): listed on the Presets page, which is shown.
+    receiveFiles: (list) => {
+      if (!library) return;
+      runtime.showPage('presets');
+      library.receive(list);
+    },
     isConnected: () => transports.isConnected(),
     isBusy: () => busy,
     setAppInfo: info => runtime.setAppInfo(info)

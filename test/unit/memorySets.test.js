@@ -120,7 +120,8 @@ it('memory sets: a removed preset empties its memories; export and import bring 
     pick(app, 2, 'EarlyVH');
     pick(app, 5, 'Walsh Hotel Solo');
 
-    app.presets('Export bank');
+    app.presets('Export banks');
+    app.presets('Save files');
     await statusHas(app, 'Exported Gig');
     const file = app.files.saved[app.files.saved.length - 1];
     assertEqual(file.name, 'THR bank Gig.json', 'the file name');
@@ -200,6 +201,31 @@ it('memory sets: To amp backs up the five memories, uploads each preset of the s
     assertDeepEqual([...app.container.querySelectorAll('.pr-banner:not([hidden]) .pr-banner-line')].map(line => line.textContent),
       ['Store “Gig”', 'in all five memories'], 'a full bank');
     app.presets('Cancel save');
+  } finally {
+    app.cleanup();
+  }
+});
+
+it('memory sets: Export checks the open bank; two banks are sent as two bank files', async () => {
+  const app = await bootWithSets({}, ['01. EarlyVH', 'walsh-hotel-solo']);
+  try {
+    app.presets('Banks');
+    app.presets('New bank');
+    rename(app, 'Gig');
+    pick(app, 1, 'EarlyVH');
+    app.presets('New bank');
+    rename(app, 'Practice');
+    pick(app, 2, 'Walsh Hotel Solo');
+
+    app.presets('Export banks');
+    assertDeepEqual(setLines(app), ['> ▸ Practice 1/5', '▸ Gig 1/5'], 'closed, the open one checked');
+    find(app, '▸ Gig').click();
+    app.presets('Send files');
+    await statusHas(app, 'Sent 2 banks');
+    const sent = app.files.shared[app.files.shared.length - 1];
+    assertDeepEqual(sent.map(file => [file.name, JSON.parse(file.text).format, JSON.parse(file.text).name]),
+      [['THR bank Practice.json', 'thrii-memory-set', 'Practice'], ['THR bank Gig.json', 'thrii-memory-set', 'Gig']], 'the bank files');
+    assertDeepEqual(setLines(app).slice(0, 1), ['> ▾ Practice 1/5'], 'the banks again, the open one open');
   } finally {
     app.cleanup();
   }

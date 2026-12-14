@@ -35,6 +35,7 @@
     import './unit/aiPresets.test.js';
     import './unit/presets.test.js';
     import './unit/memorySets.test.js';
+    import './unit/files.test.js';
 
     const result = await runAll();
     document.getElementById('summary').textContent = `PASS ${result.pass} FAIL ${result.fail}`;

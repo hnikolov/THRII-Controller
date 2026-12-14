@@ -8,7 +8,7 @@ An editor and controller for Yamaha THR-II amplifiers that runs in the browser (
 
 - connect, activate the amp's session, and mirror its settings (knobs, amp model, cabinet, effects, the active memory);
 - edit live, from the screen or from the amp's own knobs and memory buttons;
-- import and export presets (`.thrl6p`, THR Remote's format), keep a list of presets, save to the amp's five memories, back up and restore them; group presets into banks of five (memory sets in the code) and save a bank to the amp in one go;
+- import and export presets (`.thrl6p`, THR Remote's format), send presets and banks to other people through the phone's share menu, keep a list of presets, save to the amp's five memories, back up and restore them; group presets into banks of five (memory sets in the code) and save a bank to the amp in one go;
 - Import AI: get a preset from the generator of amplifier-presets.com and load it;
 - work offline (everything except Import AI), keep the screen on, and update itself when a new version is published.
 
@@ -34,7 +34,7 @@ Standing checks after a change (grep): rules 1, 7 and 8, and no assignment to st
 ```
  SHELLS      index.html -> app/main.js                          dev.html -> debug/observer, ui/debug/rawTracePanel
              (sw.js offline cache + updates,                       (raw trace; listens to raw:in, raw:out, note)
-              wake lock, reload guard)                                       |
+              share target, wake lock, reload guard)                         |
                      |                                                       |
                      +---------------------------+---------------------------+
                                                  v
@@ -45,11 +45,11 @@ Standing checks after a change (grep): rules 1, 7 and 8, and no assignment to st
           +--------------------------------------+---------------------------------------+
           v                                      v                                       v
  UI   ui/runtime                          ui/presets (Presets screen)              ai/ (Import AI)
-      mount, views, layout, viewModel     list, import, export, save,              ai/api --> Cloudflare Worker /api
+      mount, views, layout, viewModel     list, import, export/send, save,         ai/api --> Cloudflare Worker /api
           |  intents        ^ re-render   backup, restore (via boot)               --> api.amplifier-presets.com
           |                 | on commit          |                                     | .thrl6p text
           v                 |                    v                                     v
- STATE  state/shadowStore { units, activeSlot, presetName, modified }   <---- app/presetFlow (import, export,
+ STATE  state/shadowStore { units, activeSlot, presetName, modified }   <---- app/presetFlow (import,
           ^  commit('ui')      ^ commit('device'), commit('dump')           save, backup, restore; commit('import'))
           |                    |                                                   |
           |              applyDeviceEvent, applyDumpPatch    (symbolTable: id <-> name, used by boot, parser, state)
@@ -79,7 +79,8 @@ Standing checks after a change (grep): rules 1, 7 and 8, and no assignment to st
 | Memory press on the amp | settings notification -> `activeSlot` (`'device'`) and, with `slotSync`, `syncFlow` reads the Actual settings. |
 | Memory press in the app | `buildSelectPreset` -> Actual read -> units replaced, then `activeSlot` set. |
 | Import a preset | `presetModel.parseThrl6Preset` -> `presetToPlan` (names to ids via the symbol table) -> `applyPresetPlan` (`'import'`). With an amp and `quickImport`: one patch built on the amp's Actual dump (`memoryPatch.buildPresetPatch`, on a read made right before) is uploaded to the Actual settings, unless that read shows the amp already plays the preset (`memoryDifferences` empty: nothing is sent); otherwise, or if that patch cannot be built or the amp then differs, value by value (`boot.sendPlan`). A read or send that fails ends the import (no value-by-value fallback onto an amp that is not answering). Then the amp is read back and compared (`comparePlan`). The result `{ ok, message, refused }` tells a text that cannot be loaded (`refused`) from a failure of the amp: the Presets list and the AI screen keep a preset the amp failed to take, so a tap tries again. |
-| Export | `storeToPreset` -> `presetToText` -> file. Works without an amp. |
+| Export, send | EXPORT (either tab) makes the list a choice: what plays now is checked (the loaded entry when unchanged, else a "What plays now" row built with `storeToPreset` -> `presetToText`; in Banks, the open bank), a tap checks a row, and a banner replaces the bottom bar. SEND hands all checked files to the share menu in one call (`files.shareFiles`, Web Share); a browser that refuses `.thrl6p`/`.json` (Chrome) gets the same texts as `<name>.txt`, decided on each tap with `navigator.canShare`. SAVE writes one file through the save dialog, several as downloads. A sent or saved "What plays now" is kept in the list. Works without an amp. Details: [share_presets.md](share_presets.md). |
+| Receive shared files | installed app on Android: the share menu POSTs the files to `./?share` (`manifest.json` `share_target`); `sw.js` keeps them (at most 20, 64 KB each) in the `share-inbox` cache and opens `./?shared`; `main.js` takes them, clears the address, and `boot.receiveFiles` shows the Presets page, where they are added as a multi-file Import is (content checked, duplicates skipped). Nothing goes to the amp. |
 | Save to memory | SAVE TO AMP on the Presets page arms the memory strip (`setMemoryTarget`; a banner replaces the amp actions), and a press on a memory there is the choice and the confirmation: `boot` routes it to the save instead of a recall. Another screen, a disconnect or CANCEL ends the arming. Then the amp's own Actual dump, renamed, uploaded to the memory (`buildSlotUploadFrames`, 18 ms per frame), recalled after 300 ms, compared. The old content is read first and offered back if the check fails. |
 | Save a bank | a bank (memory set) is five list entries or empty. SAVE TO AMP shows on the strip which memories it writes (outlined) and keeps (dimmed), with a banner; its SAVE is the confirmation. Like Restore: the five memories go to a file first; then for each filled memory a patch built from the preset on the Actual dump read once before (`buildPresetPatch`; a preset that cannot be built is sent value by value and the Actual dump it leaves is taken) is uploaded, recalled and compared as in Save to memory. An empty memory is not touched; the first memory that does not verify ends it. |
 | Backup / Restore | read the five memories into one JSON file; restore uploads them (a backup of the current memories is written first). Format notes: [backup_format_comparison.md](backup_format_comparison.md). |
@@ -125,8 +126,8 @@ Browser storage (per site, `localStorage`): the Presets list (`thrii.presets`), 
 |---|---|
 | `index.html` | The installed app: loads `app/main.js`, and the AI plug-in when its proxy answers. |
 | `dev.html` | Development page: the same app in a 390 px frame plus the raw trace and connect buttons; `?source=mock` runs without an amp, `?flag=<name>` turns a flag on. Never published. |
-| `sw.js` | Service worker: offline cache of the release set, update handling. Its file list is written by the release script. |
-| `manifest.json`, `icons/` | App name, colors, portrait standalone display, icons (placeholders). |
+| `sw.js` | Service worker: offline cache of the release set, update handling, and the share target's inbox (files shared to the app). Its file list is written by the release script. |
+| `manifest.json`, `icons/` | App name, colors, portrait standalone display, the share target (preset and bank files from other apps), icons (placeholders). |
 | `.github/workflows/pages.yml` | On push to `main`: release check, unit tests, publish to GitHub Pages. |
 | `.github/instructions/*.md` | Detailed working rules per area (architecture, state, protocol, debug, mobile UI, release). |
 | `scripts/check_release.py` | Release check; `--stamp` writes the file list and build hash; `--out` collects the files to publish. |
@@ -139,9 +140,9 @@ Browser storage (per site, `localStorage`): the Presets list (`thrii.presets`), 
 | File | Purpose |
 |---|---|
 | `boot.js` | Composition root shared by both pages: transports, store, symbol table, sync flow, scheduler, intents, Presets screen; connect, activate, unit type changes, the busy lock. |
-| `main.js` | App-shell additions for `index.html`: service worker and update offer, wake lock, reload guard. |
-| `presetFlow.js` | Preset operations: import (quick or value by value, with read-back), export, save to memory, save a bank, backup, restore. |
-| `files.js` | Browser file dialogs: pick, choose a save place, download. |
+| `main.js` | App-shell additions for `index.html`: service worker and update offer, files shared to the app (from the share inbox), wake lock, reload guard. |
+| `presetFlow.js` | Preset operations: import (quick or value by value, with read-back), save to memory, save a bank, backup, restore. |
+| `files.js` | Browser file access: pick, choose a save place, download, share files (Web Share, with the `.txt` fallback). |
 | `version.js` | `APP_VERSION` (by hand) and `BUILD` (stamp). |
 | `wakeLock.js` | Keeps the screen on while the app is visible. |
 
@@ -198,7 +199,7 @@ Browser storage (per site, `localStorage`): the Presets list (`thrii.presets`), 
 
 | File | Purpose |
 |---|---|
-| `mount.js` | The only entry point: mounts the views, re-renders on every commit, returns the shell handle (`setConnection`, `setStatus`, `setBusy`, `setAppInfo`, `setMemoryTarget`, ...). |
+| `mount.js` | The only entry point: mounts the views, re-renders on every commit, returns the shell handle (`setConnection`, `setStatus`, `setBusy`, `setAppInfo`, `setMemoryTarget`, `showPage`, ...). |
 | `layout.js` | Declarative screen: which unit and parameter each control reads, amp families, effect types, cabinets. |
 | `viewModel.js` | Store state to what the views show (knob values, types, LEDs). |
 | `intents.js` | User actions to store commits and writes (no protocol imports; the shell supplies the senders). |
@@ -213,7 +214,7 @@ Browser storage (per site, `localStorage`): the Presets list (`thrii.presets`), 
 
 | File | Purpose |
 |---|---|
-| `ui/presets/presetLibrary.js`, `presets.css` | Presets screen: a top row (PRESETS │ BANKS tabs with `memorySets`, the list's actions as text buttons), the stored list, and a bottom bar (Save to amp, Backup, Restore) that a two-line banner replaces while a save waits for the memory strip or a preset is picked for a bank memory; the banks (the open one shows its five memories: a tap on one loads its preset as the list does, ⇄ picks it from the presets list, × empties it; export as `thrii-memory-set` JSON holding the preset texts; either Import takes preset and bank files alike, sorting them by content, and skips a bank already there). |
+| `ui/presets/presetLibrary.js`, `presets.css` | Presets screen: a top row (PRESETS │ BANKS tabs with `memorySets`, the list's actions as text buttons), the stored list, and a bottom bar (Save to amp, Backup, Restore) that a two-line banner replaces while a save waits for the memory strip, a preset is picked for a bank memory, or Export's choice is open (SEND, SAVE, CANCEL); the banks (the open one shows its five memories: a tap on one loads its preset as the list does, ⇄ picks it from the presets list, × empties it; export as `thrii-memory-set` JSON holding the preset texts; either Import takes preset and bank files alike, sorting them by content, and skips a bank already there). |
 | `ai/aiPresets.js`, `aiPresets.css` | Import AI screen: request fields, versions, sounds list. |
 | `ai/api.js` | Calls to the generator and the proxy health check. |
 | `ai/config.js` | Proxy address, amp ids by model code, limits, credit. |

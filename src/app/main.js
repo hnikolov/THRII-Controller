@@ -15,7 +15,21 @@ export async function main(rootEl, bootOptions) {
   window.addEventListener('beforeunload', guard);
   app.setAppInfo({ version: APP_VERSION });
   if ('serviceWorker' in navigator) watchUpdates(app, guard).catch(() => {});
+  takeShared(app).catch(() => {});
   return app;
+}
+
+// Files shared to the app from another one (sw.js keeps them, then opens ./?shared): they go to the Presets list. The
+// address loses ?shared, so a reload does not add them again.
+async function takeShared(app) {
+  if (!new URLSearchParams(window.location.search).has('shared') || !('caches' in window)) return;
+  window.history.replaceState(null, '', './');
+  const inbox = await caches.open('share-inbox');
+  const key = new URL('./?shared', window.location.href).href;
+  const response = await inbox.match(key);
+  if (!response) return;
+  await inbox.delete(key);
+  app.receiveFiles(await response.json());
 }
 
 // A new release installs in the background and waits. It is applied when the user presses the update button, or by the

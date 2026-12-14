@@ -19,6 +19,7 @@ it('presets without an amp: import shows the preset, an edit changes it, export 
     assertEqual(app.status().includes('failed'), false, 'an offline edit reports no write failure');
 
     app.presets('Export');
+    app.presets('Save files');
     await statusHas(app, 'Exported EarlyVH');
     assertEqual(app.files.saved.length, 1, 'one file');
     assertEqual(app.files.saved[0].name, 'EarlyVH.thrl6p', 'file name');
@@ -44,8 +45,10 @@ it('presets without an amp: a preset with an unknown name is refused and nothing
     assertTrue(app.status().includes('TapeEcho'), 'the status names the problem');
     assertEqual(app.knob('MASTER').getAttribute('aria-valuenow'), null, 'store still empty');
 
+    // Nothing plays and nothing is listed: Export checks nothing, so there is nothing to save.
     app.presets('Export');
-    await statusHas(app, 'Export failed: There are no settings to export yet.');
+    assertEqual(app.container.querySelector('.pr-screen [aria-label="Save files"]').disabled, true, 'nothing to save');
+    app.presets('Cancel export');
     const off = ['Save to amp memory', 'Backup', 'Restore'].map(name => [...app.container.querySelectorAll('.pr-screen button')]
       .find(button => (button.getAttribute('aria-label') || button.textContent) === name).disabled);
     assertDeepEqual(off, [true, true, true], 'Save, Backup and Restore are off without an amp');

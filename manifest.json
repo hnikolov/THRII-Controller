@@ -7,6 +7,14 @@
   "scope": "./",
   "display": "standalone",
   "orientation": "portrait",
+  "share_target": {
+    "action": "./?share",
+    "method": "POST",
+    "enctype": "multipart/form-data",
+    "params": {
+      "files": [{ "name": "files", "accept": ["application/json", "text/plain", "application/octet-stream", ".thrl6p", ".json", ".txt"] }]
+    }
+  },
   "theme_color": "#ede6d2",
   "background_color": "#ede6d2",
   "icons": [

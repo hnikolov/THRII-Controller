@@ -66,6 +66,10 @@ const appUrl = path => new URL(path, self.location).href;
 const PRECACHED = new Set(PRECACHE.map(appUrl));
 const APP_PAGES = new Set([appUrl('./'), appUrl('./index.html')]);
 const withoutQuery = url => url.split(/[?#]/)[0];
+// Files shared to the app wait here until the page takes them. Not a thrii- name: a release's activation keeps it.
+const SHARE_INBOX = 'share-inbox';
+const SHARE_MAX_FILES = 20;
+const SHARE_MAX_BYTES = 64 * 1024;
 
 // cache: 'reload' bypasses the browser's HTTP cache, so a release never stores files the host sent earlier.
 self.addEventListener('install', event => {
@@ -91,6 +95,10 @@ self.addEventListener('message', event => {
 // the test runner) always get fresh files, and nothing outside the list (the AI proxy, other sites) is touched.
 self.addEventListener('fetch', event => {
   const { request } = event;
+  if (request.method === 'POST' && new URL(request.url).searchParams.has('share')) {
+    event.respondWith(receiveShared(request));
+    return;
+  }
   if (request.method !== 'GET') return;
   const url = withoutQuery(request.url);
   if (request.mode === 'navigate') {
@@ -107,4 +115,15 @@ self.addEventListener('fetch', event => {
 async function fromCache(key, request) {
   const cache = await caches.open(CACHE);
   return (await cache.match(appUrl(key))) || fetch(request);
+}
+
+// Files another app shares to the installed app (manifest.json share_target, Android): at most 20 small text files are
+// kept in the inbox, and the app opens on ./?shared, where main.js takes them. What they hold is checked there.
+async function receiveShared(request) {
+  const form = await request.formData();
+  const files = form.getAll('files').filter(file => file instanceof File && file.size <= SHARE_MAX_BYTES).slice(0, SHARE_MAX_FILES);
+  const list = await Promise.all(files.map(async file => ({ name: file.name, text: await file.text() })));
+  const inbox = await caches.open(SHARE_INBOX);
+  await inbox.put(appUrl('./?shared'), new Response(JSON.stringify(list)));
+  return Response.redirect(appUrl('./?shared'), 303);
 }

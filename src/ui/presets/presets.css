@@ -236,6 +236,29 @@
   grid-template-columns: minmax(0, 1fr) auto;
 }
 
+/* Export's choice: a tap on a row checks it; a checked one shows ✓ and is marked as the loaded preset is. */
+.pr-entry.is-check,
+.pr-set.is-check {
+  grid-template-columns: minmax(0, 1fr) auto 32px;
+}
+
+/* The amp model of the "What plays now" row is a label, not a filter button. */
+span.pr-amp {
+  align-self: center;
+}
+
+.pr-check {
+  color: var(--gold, #9a6f08);
+  font-size: 15px;
+  font-weight: 700;
+  text-align: center;
+}
+
+/* Export while its choice is open: underlined in gold, like the tab shown. */
+.pr-text[aria-pressed="true"] {
+  box-shadow: inset 0 -3px 0 var(--gold, #9a6f08);
+}
+
 /* A set: name (a tap opens it), filled memories, ✎ and ×. The open one is marked as the loaded preset is. */
 .pr-set {
   display: grid;
@@ -392,7 +415,17 @@
 
   .pr-banner-button {
     min-height: 38px;
+    padding: 0 10px;
     font-size: 13px;
+  }
+
+  .pr-entry.is-check,
+  .pr-set.is-check {
+    grid-template-columns: minmax(0, 1fr) auto 40px;
+  }
+
+  .pr-check {
+    font-size: 20px;
   }
 
   .pr-set {

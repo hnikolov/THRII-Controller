@@ -73,6 +73,8 @@ function dumpFramesFor(patch) {
 // by its spoken name, or its label when it has none, showing the page first; 'Save to THR memory N' presses Save to
 // amp and then memory N on the armed memory strip. page() presses a tab of the top strip by its label or spoken name ('Amp settings' for the knobs).
 // files.next is the file (or a list of files, for Import) the next pick returns; files.saved collects the downloads.
+// files.shared collects each share (a list of files); files.shareResult is what a share resolves to, files.canShare
+// whether the browser can share files.
 // With connect: the fake amp answers the activation and every dump request (Actual and memories) with the captured
 // Actual dump, and the app is connected and filled before this resolves. With takesUploads the fake amp behaves like
 // the real one for an upload to the Actual settings: it then answers Actual reads with the uploaded patch; and for an
@@ -86,7 +88,15 @@ export async function bootApp({ connect = false, takesUploads = false, presetSou
     pickText: async () => files.next,
     pickTexts: async () => [].concat(files.next || []),
     download: (name, text) => files.saved.push({ name, text }),
-    choose: async name => ({ write: async text => { files.saved.push({ name, text }); } })
+    choose: async name => ({ write: async text => { files.saved.push({ name, text }); } }),
+    shared: [],
+    shareResult: 'shared',
+    canShare: true,
+    canShareFiles: () => files.canShare,
+    shareFiles: async (list) => {
+      files.shared.push(list);
+      return files.shareResult;
+    }
   };
   const confirms = [];
   const labels = [];
